@@ -19,6 +19,15 @@ For direct phone operation without a PC or Codespaces, see [Android setup](ANDRO
 5. Press **Start paper bot**. Demo mode uses generated synthetic candles (not market prices); the displayed balance is virtual. Advance demo 30 bars to speed up simulation. Pause entries keeps existing simulated protective stops active. The bot automatically starts paused on restart. Ctrl+C terminates it; no protective processing happens while it is offline.
 6. To start again, repeat step 3. State is stored locally in `state/`, separately by source and symbol. Never run two instances against the same state.
 
+## Paper accounts and custom starting balances
+
+The dashboard's **Paper accounts** panel lets you create a separate named virtual account with a custom starting balance (for example, 100, 500, 1,000, or 5,000 USDT), and compare its equity, net P&L, closed trades and drawdown with other accounts for the same market/feed/strategy. The amount is virtual only, not a deposit. The original account still starts at 100 USDT and retains its previous history.
+
+1. Sign in, enter an account name and starting virtual balance, then press **Create paper account**.
+2. To switch, pause entries and wait until there is no open paper position or pending order. Press **Switch** beside the account and confirm. The selected account starts paused; review the feed and press **Start paper bot** when ready.
+3. Only the selected account is evaluated. Archived accounts are not monitored; preserve exports/backups of the state folder. State and the active account persist across restart, separately for each feed/symbol/strategy and Windows/Android runner. Account switches never reset or top up an existing wallet.
+4. Risk limits remain unchanged. P&L is computed against each account's stored starting balance, not the new account's balance. An OS-level process lock rejects another running bot using the same state scope. There is no real-money integration.
+
 ## Phone access on your own computer
 The simplest first test is on the computer. For phone access, connect your computer and phone to a trusted encrypted private network (for example a private device-to-device VPN) and allow only the phone's private VPN IP in your OS firewall. For the first paper-only LAN experiment, you may instead use an isolated, trusted local network, but Basic Authentication over plain HTTP is not encrypted. Do not expose port 8080 to the internet, forward the router port, or disable your firewall.
 

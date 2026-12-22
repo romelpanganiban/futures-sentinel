@@ -11,6 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from advisor import make_review
+from activity import FeedActivity
 from engine import PaperEngine, Rules
 from market import DEMO_START, demo_candle, mexc_candles, coins_candles, describe_feed_error
 
@@ -33,6 +34,7 @@ class PhoneBot:
         self.engine.pause(True)
         self.error = None
         self.last_poll = None
+        self.activity = FeedActivity()
         if feed == "demo" and not self.engine.s["history"]:
             for i in range(40):
                 self.engine.process(demo_candle(i), allow_entries=False)
@@ -45,12 +47,14 @@ class PhoneBot:
 
     def tick(self, count=1):
         with self.lock:
+            self.activity.begin()
+            processed=0
             try:
                 last = self.engine.s["last_time"]
                 if self.feed == "demo":
                     i = (last - DEMO_START) // 900 + 1 if last else 0
                     for j in range(count):
-                        self.engine.process(demo_candle(i + j), self.review)
+                        processed+=int(self.engine.process(demo_candle(i + j), self.review))
                         self.save()
                 else:
                     bars = (mexc_candles if self.feed == "mexc" else coins_candles)(self.symbol, last)
@@ -62,12 +66,14 @@ class PhoneBot:
                         or (last and bars[0].time - last != 900)):
                         raise RuntimeError("Stale or missing market candles")
                     for c in bars:
-                        self.engine.process(c, self.review, allow_entries=bool(last and len(bars) == 1))
+                        processed+=int(self.engine.process(c, self.review, allow_entries=bool(last and len(bars) == 1)))
                         self.save()
                 self.error = None
                 self.last_poll = int(time.time())
+                self.activity.finish(processed)
             except Exception as exc:
                 self.error = describe_feed_error(exc) + " New paper entries paused."
+                self.activity.finish(processed,error=self.error)
                 self.engine.pause(True)
                 self.save()
 
@@ -75,7 +81,8 @@ class PhoneBot:
         with self.lock:
             data = self.engine.status()
             data.update(feed=self.feed, symbol=self.symbol if self.feed != "demo" else "DEMO_USDT",
-                        error=self.error, ai_review=bool(self.review), last_poll=self.last_poll)
+                        error=self.error, ai_review=bool(self.review), last_poll=self.last_poll,
+                        activity=self.activity.status(),server_time=int(time.time()),poll_interval=4 if self.feed=='demo' else 30)
             return data
 
     def control(self, action):

@@ -44,8 +44,9 @@ def ema(values,n):
     for p in values[n:]: value += (p-value)*2/(n+1)
     return value
 
-def features(history):
-    if len(history)<32:return None
+def analyze_features(history):
+    """Same baseline entry rules, plus an explanation of every filter."""
+    if len(history)<32:return None, []
     closes=[c["close"] for c in history]
     fast, slow=ema(closes,9), ema(closes,21)
     prevfast, prevslow=ema(closes[:-1],9),ema(closes[:-1],21)
@@ -59,11 +60,33 @@ def features(history):
     volume_ratio=history[-1]["volume"]/vol_avg if vol_avg else 0
     # Trend entry after price crosses its fast average, not continuous chasing.
     prior_close=closes[-2]
-    long=fast>slow and prior_close<=prevfast and closes[-1]>fast and 48<rsi<72
-    short=fast<slow and prior_close>=prevfast and closes[-1]<fast and 28<rsi<52
+    conditions={
+        "long_trend":fast>slow,
+        "short_trend":fast<slow,
+        "long_cross":prior_close<=prevfast and closes[-1]>fast,
+        "short_cross":prior_close>=prevfast and closes[-1]<fast,
+        "long_rsi":48<rsi<72,
+        "short_rsi":28<rsi<52,
+        "atr_ok":.001<=atr/closes[-1]<=.025,
+        "volume_ok":volume_ratio>=.7,
+    }
+    long=conditions["long_trend"] and conditions["long_cross"] and conditions["long_rsi"]
+    short=conditions["short_trend"] and conditions["short_cross"] and conditions["short_rsi"]
     side="LONG" if long else "SHORT" if short else "HOLD"
-    if not .001 <= atr/closes[-1] <= .025 or volume_ratio<.7: side="HOLD"
-    return dict(side=side,ema9=fast,ema21=slow,atr=atr,rsi=rsi,volume_ratio=volume_ratio,price=closes[-1])
+    if not conditions["atr_ok"] or not conditions["volume_ok"]:side="HOLD"
+    result=dict(side=side,ema9=fast,ema21=slow,atr=atr,rsi=rsi,volume_ratio=volume_ratio,price=closes[-1])
+    # The model-facing feature vector remains unchanged.
+    checks=[
+      {"name":"Trend · EMA 9 vs EMA 21","long":conditions["long_trend"],"short":conditions["short_trend"]},
+      {"name":"Fresh EMA 9 price crossover","long":conditions["long_cross"],"short":conditions["short_cross"]},
+      {"name":"RSI · long (48,72), short (28,52)","long":conditions["long_rsi"],"short":conditions["short_rsi"]},
+      {"name":"ATR / price · 0.1–2.5%","long":conditions["atr_ok"],"short":conditions["atr_ok"]},
+      {"name":"Volume · ≥0.7× prior average","long":conditions["volume_ok"],"short":conditions["volume_ok"]},
+    ]
+    return result, checks
+
+def features(history):
+    return analyze_features(history)[0]
 
 class PaperEngine:
     def __init__(self,rules=Rules(),state=None):
@@ -71,6 +94,7 @@ class PaperEngine:
         self.s=state or dict(balance=rules.starting_balance,position=None,pending=None,history=[],trades=[],
             equity_curve=[],events=[],last_time=0,paused=True,day="",day_start=rules.starting_balance,
             day_pnl=0,peak=rules.starting_balance,max_drawdown=0,last_signal="Waiting for candles")
+        self.s.setdefault("analysis_log", [])
 
     def event(self,message,t=None):
         self.s["events"]=(self.s["events"]+[{"time":t or self.s["last_time"],"message":message}])[-100:]
@@ -154,14 +178,35 @@ class PaperEngine:
         s["peak"]=max(s["peak"],eq)
         s["max_drawdown"]=max(s["max_drawdown"],(s["peak"]-eq)/max(s["peak"],.01))
         s["equity_curve"]=(s["equity_curve"]+[{"time":c.time,"value":eq}])[-500:]
-        f=features(s["history"])
+        f,checks=analyze_features(s["history"])
         s["last_signal"]=f["side"] if f else "Warm-up"
-        if (f and f["side"]!="HOLD" and not s["position"] and not s["paused"]
-            and allow_entries and s["balance"]>0 and s["day_pnl"]>-s["day_start"]*r.daily_loss_fraction):
-            if review is None or review(f):
-                s["pending"]={**f,"time":c.time}
-                self.event(f"{f['side']} candidate queued for next candle.",c.time)
-            else:self.event("AI review vetoed or unavailable; entry skipped.",c.time)
+        # Explain the original strategy gate order without changing any threshold.
+        if not f:
+            reason=f"Warm-up: {len(s['history'])}/32 candles available."
+        elif s["position"]:
+            reason="Existing paper position; stop and target evaluated. No additional entry."
+        elif f["side"]=="HOLD":
+            direction="LONG" if f["ema9"]>f["ema21"] else "SHORT" if f["ema9"]<f["ema21"] else None
+            if direction:
+                blocked=[check["name"] for check in checks if not check[direction.lower()]]
+                reason=f"HOLD: {direction} filters not met — "+", ".join(blocked)+"."
+            else:
+                reason="HOLD: EMA trend is neutral."
+        elif s["paused"]:
+            reason="Candidate observed; new entries are paused."
+        elif not allow_entries:
+            reason="Candidate observed in warm-up or catch-up history; new entries disabled for this candle."
+        elif s["balance"]<=0 or s["day_pnl"]<=-s["day_start"]*r.daily_loss_fraction:
+            reason="Candidate blocked by balance or daily loss cutoff."
+        elif review is None or review(f):
+            s["pending"]={**f,"time":c.time}
+            self.event(f"{f['side']} candidate queued for next candle.",c.time)
+            reason=f"{f['side']} candidate accepted. Await next completed candle for simulated entry evaluation."
+        else:
+            self.event("AI review vetoed or unavailable; entry skipped.",c.time)
+            reason="AI review vetoed or unavailable; entry skipped."
+        s["analysis_log"]=(s["analysis_log"]+[{"time":c.time,"signal":s["last_signal"],
+            "price":c.close,"indicators":f,"checks":checks,"reason":reason,"entry_eligible":allow_entries}])[-120:]
         return True
 
     def status(self):

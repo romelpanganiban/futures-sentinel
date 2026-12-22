@@ -27,6 +27,9 @@ powershell -ExecutionPolicy Bypass -File .\start_windows.ps1
 ```
 Open `http://YOUR_COMPUTERS_PRIVATE_VPN_IP:8080` on your phone, login with owner and your password, and bookmark it. The computer must remain powered on, awake, connected and running the bot. If the computer is asleep/off, the phone dashboard and trading worker stop. The app does not provision a VPN, firewall or remote server for you.
 
+## Market scan logs
+The dashboard shows feed checks (actual local time), completed candle analyses (UTC), the current technical indicators, individual long/short entry filters, reasons for HOLD or other gates, and pending candidates. Poll logs are session-only; candle analysis logs are retained locally. The update adds observability without changing the baseline trading rules or resetting existing paper state.
+
 ## Alternative: real spot-price research proxy
 The Coins.ph public spot candle connector is available via `MARKET_FEED=coins` and `COINS_SYMBOL=BTC_USDT`. It uses real spot prices in a simulated futures-style model, not actual futures market data; no credentials or real funds. See [Android setup](ANDROID.md#alternative-data-source-coinsph-spot-proxy). The connector was tested with fixtures; actual network access must be verified locally.
 

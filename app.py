@@ -8,6 +8,7 @@ from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from engine import PaperEngine, Rules
 from market import demo_candle, DEMO_START, mexc_candles, coins_candles, describe_feed_error
 from advisor import make_review
+from activity import FeedActivity
 
 ROOT=Path(__file__).resolve().parent
 MODE=os.getenv("MARKET_FEED","demo").lower()
@@ -25,6 +26,7 @@ engine=PaperEngine(RULES,json.loads(STATE.read_text()) if STATE.exists() else No
 engine.pause(True) # Restart is always disarmed for new entries.
 error=None
 last_poll=None
+activity=FeedActivity()
 
 def save():
     tmp=STATE.with_suffix(".tmp")
@@ -34,11 +36,13 @@ def save():
 def tick(count=1):
     global error,last_poll
     with LOCK:
+        activity.begin()
+        processed=0
         try:
             if MODE=="demo":
                 i=(engine.s["last_time"]-DEMO_START)//900+1 if engine.s["last_time"] else 0
                 for j in range(count):
-                    engine.process(demo_candle(i+j), REVIEW);save()
+                    processed+=int(engine.process(demo_candle(i+j), REVIEW));save()
             else:
                 last=engine.s["last_time"]
                 bars=(mexc_candles if MODE=="mexc" else coins_candles)(SYMBOL,last)
@@ -49,12 +53,14 @@ def tick(count=1):
                     raise RuntimeError("Stale or missing market candles; review data before resuming")
                 for i,c in enumerate(bars):
                     # Only the freshest closed bar may generate a candidate; never trade backlog.
-                    engine.process(c, REVIEW, allow_entries=bool(last and len(bars)==1 and i==len(bars)-1))
+                    processed+=int(engine.process(c, REVIEW, allow_entries=bool(last and len(bars)==1 and i==len(bars)-1)))
                     save()
             error=None
             last_poll=int(time.time())
+            activity.finish(processed)
         except Exception as exc:
             error=describe_feed_error(exc)+" New paper entries paused."
+            activity.finish(processed,error=error)
             engine.pause(True); save()
             # Don't return raw HTTP request errors, which may contain sensitive data.
         return error
@@ -99,7 +105,8 @@ def status():
     with LOCK:
         data=engine.status()
         data.update(feed=MODE,symbol=SYMBOL if MODE!="demo" else "DEMO_USDT",
-                    error=error,ai_review=bool(REVIEW),last_poll=last_poll)
+                    error=error,ai_review=bool(REVIEW),last_poll=last_poll, activity=activity.status(),
+                    server_time=int(time.time()),poll_interval=4 if MODE=='demo' else 30)
         return JSONResponse(data)
 
 @app.post("/api/control/{action}",dependencies=[Depends(require),Depends(action_guard)])

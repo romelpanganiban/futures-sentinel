@@ -37,3 +37,9 @@ MARKET_FEED=coins COINS_SYMBOL=BTC_USDT python phone.py
 A positive candle count confirms retrieval. If the diagnostic fails, do not proceed or bypass TLS. Report the error. The dashboard will identify this source as a spot proxy and start a separate $100 virtual wallet. It reads only 15-minute completed spot candles, and can pause on missing or stale data.
 
 Reference: https://docs.coins.ph/rest-api/ (public quote API, Kline/Candlestick data).
+
+
+## Market scan and decision logs
+The market scan panel displays the last successful and attempted market-data checks, recent check results, last completed candle price, EMA, RSI, ATR and volume filters for both directions, and the precise reason for the last candle's strategy decision. A successful poll with no new completed candle is normal. Polls are not new strategy decisions. Activity checks are session-only; up to 120 recent candle decisions are recorded alongside your existing local paper state.
+
+This is an observability-only update: no change to entry/risk rules, no API token cost, and no wallet reset. After stopping and updating the bot, new entries start paused as usual. Tap Start paper bot to resume. Any previously queued candidate is cleared on restart, as before.

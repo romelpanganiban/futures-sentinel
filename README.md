@@ -1,6 +1,9 @@
 # Futures Sentinel — v0.1 (paper-only)
 Personal USDT-perpetual trading research bot. Designed for a Windows computer with a browser dashboard. Phone monitoring can be added over a trusted encrypted private network. **This release cannot transmit real orders.** No MEXC API key is needed or accepted by the app.
 
+## Development roadmap
+See [ROADMAP.md](ROADMAP.md) for feature status, development priorities, acceptance criteria and live-trading readiness gates.
+
 ## Run on Android
 For direct phone operation without a PC or Codespaces, see [Android setup](ANDROID.md). The phone runner uses the Python standard library and binds only to Android loopback. Paper-only.
 

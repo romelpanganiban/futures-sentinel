@@ -1,15 +1,16 @@
 """Run one worker only. Dashboard is loopback-only unless explicitly configured."""
-import asyncio, json, os, secrets, threading, time, re
+import asyncio, os, secrets, threading, time, re
 from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import FastAPI, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
-from engine import PaperEngine, Rules
+from engine import PaperEngine
 from market import demo_candle, DEMO_START, mexc_candles, coins_candles, describe_feed_error
 from advisor import make_review
 from activity import FeedActivity
 from multi import MultiTimeframeEngine
+from paper_accounts import PaperAccounts, AccountError, scope_path, scope_lease
 
 ROOT=Path(__file__).resolve().parent
 MODE=os.getenv("MARKET_FEED","demo").lower()
@@ -18,26 +19,22 @@ SYMBOL=os.getenv("COINS_SYMBOL" if MODE=="coins" else "MEXC_SYMBOL","BTC_USDT")
 if not re.fullmatch(r"[A-Z0-9]{2,20}_USDT",SYMBOL):raise RuntimeError("Invalid MEXC_SYMBOL")
 PASSWORD=os.getenv("DASHBOARD_PASSWORD","")
 if len(PASSWORD)<16:raise RuntimeError("Set DASHBOARD_PASSWORD to at least 16 characters.")
-RULES=Rules()
 STRATEGY=os.getenv("BOT_STRATEGY","baseline").lower()
 if STRATEGY not in ("baseline","multi") or (STRATEGY=="multi" and MODE!="coins"):
     raise RuntimeError("Multi strategy is available only with Coins.ph spot-proxy paper data")
 ENGINE=MultiTimeframeEngine if STRATEGY=="multi" else PaperEngine
 SECONDS=ENGINE.bar_seconds
-STATE=Path(os.getenv("BOT_STATE_DIR",str(ROOT/"state")))/(f"{MODE}_{SYMBOL if MODE!='demo' else 'DEMO'}"+("_multi" if STRATEGY=="multi" else "")+".json")
-STATE.parent.mkdir(parents=True,exist_ok=True)
+STATE=scope_path(os.getenv("BOT_STATE_DIR",str(ROOT/"state")),MODE,SYMBOL,STRATEGY)
 REVIEW=make_review()
 LOCK=threading.RLock()
-engine=ENGINE(RULES,json.loads(STATE.read_text()) if STATE.exists() else None)
-engine.pause(True) # Restart is always disarmed for new entries.
+accounts=PaperAccounts(STATE,ENGINE)
+engine=accounts.engine
 error=None
 last_poll=None
 activity=FeedActivity(candle_minutes=SECONDS//60)
 
 def save():
-    tmp=STATE.with_suffix(".tmp")
-    tmp.write_text(json.dumps(engine.s,allow_nan=False),encoding="utf-8")
-    os.replace(tmp,STATE)
+    accounts.save()
 
 def tick(count=1):
     global error,last_poll
@@ -74,20 +71,27 @@ def tick(count=1):
 
 @asynccontextmanager
 async def lifespan(app):
-    if not engine.s["history"] and MODE=="demo":
+    global engine
+    with scope_lease(STATE):
         with LOCK:
-            for i in range(40):engine.process(demo_candle(i),allow_entries=False)
+            accounts.reload()
+            engine=accounts.engine
+            if not engine.s["history"] and MODE=="demo":
+                for i in range(40):engine.process(demo_candle(i),allow_entries=False)
             save()
-    async def loop():
-        while True:
-            await asyncio.to_thread(tick)
-            await asyncio.sleep(4 if MODE=="demo" else 30)
-    task=asyncio.create_task(loop())
-    try:yield
-    finally:
-        task.cancel()
-        try:await task
-        except asyncio.CancelledError:pass
+        stop=asyncio.Event()
+        async def loop():
+            while not stop.is_set():
+                await asyncio.to_thread(tick)
+                try:
+                    await asyncio.wait_for(stop.wait(), timeout=4 if MODE=="demo" else 30)
+                except asyncio.TimeoutError:
+                    pass
+        task=asyncio.create_task(loop())
+        try:yield
+        finally:
+            stop.set()
+            await task
 app=FastAPI(title="Futures Sentinel",docs_url=None,redoc_url=None,openapi_url=None,lifespan=lifespan)
 security=HTTPBasic()
 def require(credentials:HTTPBasicCredentials=Depends(security)):
@@ -95,6 +99,9 @@ def require(credentials:HTTPBasicCredentials=Depends(security)):
         raise HTTPException(401,"Invalid login",headers={"WWW-Authenticate":"Basic"})
 def action_guard(request:Request):
     if request.headers.get("X-Bot-Action")!="1":raise HTTPException(403,"Action header required")
+    origin=request.headers.get("Origin")
+    if origin is not None and origin!=f"{request.url.scheme}://{request.headers.get('host')}":
+        raise HTTPException(403,"Cross-origin request refused")
 @app.middleware("http")
 async def secure_headers(request,call_next):
     result=await call_next(request)
@@ -114,15 +121,43 @@ def status():
         data.update(feed=MODE,symbol=SYMBOL if MODE!="demo" else "DEMO_USDT",
                     error=error,ai_review=bool(REVIEW),last_poll=last_poll, activity=activity.status(),
                     server_time=int(time.time()),poll_interval=4 if MODE=='demo' else 30)
+        data.update(accounts.status_fields())
         return JSONResponse(data)
 
+@app.post("/api/paper/accounts",dependencies=[Depends(require),Depends(action_guard)])
+def create_account(body:dict):
+    with LOCK:
+        try:
+            if set(body)!={"name","starting_balance"}:raise AccountError("Invalid account fields.")
+            return {"id":accounts.create(body["name"],body["starting_balance"]),"mode":"PAPER"}
+        except AccountError as exc:
+            raise HTTPException(exc.status,str(exc))
+
+@app.post("/api/paper/select",dependencies=[Depends(require),Depends(action_guard)])
+def select_account(body:dict):
+    global engine, activity, last_poll
+    with LOCK:
+        try:
+            if set(body)!={"id","expected_id"}:raise AccountError("Invalid selection fields.")
+            before=accounts.active_id
+            accounts.select(body["id"],body["expected_id"])
+            engine=accounts.engine
+            if before!=accounts.active_id:
+                activity=FeedActivity(candle_minutes=SECONDS//60)
+                last_poll=None
+            return {"ok":True,"mode":"PAPER"}
+        except AccountError as exc:
+            raise HTTPException(exc.status,str(exc))
+
 @app.post("/api/control/{action}",dependencies=[Depends(require),Depends(action_guard)])
-def control(action:str):
-    if action=="step":
-        if MODE!="demo":raise HTTPException(400,"Accelerated steps are demo only")
-        tick(30)
-    else:
-        with LOCK:
+def control(action:str,request:Request):
+    with LOCK:
+        expected=request.headers.get("X-Paper-Account")
+        if expected is not None and expected!=accounts.active_id:raise HTTPException(409,"Active account changed")
+        if action=="step":
+            if MODE!="demo":raise HTTPException(400,"Accelerated steps are demo only")
+            tick(30)
+        else:
             if action=="pause":engine.pause(True)
             elif action=="resume":
                 if error:raise HTTPException(409,"Resolve feed or engine failure before resuming")

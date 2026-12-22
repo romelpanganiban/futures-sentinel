@@ -12,6 +12,7 @@
 | --- | --- | --- |
 | Automatic market analysis | Implemented (paper) | EMA, RSI, ATR, volume, entry filters, feed checks and candle decision logs. |
 | Paper trading | Implemented | Simulated USDT wallet, fees/slippage assumptions, position sizing, stops and targets; no real orders. |
+| Configurable paper starting balance and saved accounts | Planned | Default 100 virtual USDT; user-defined amount and presets (100, 500, 1,000, 5,000 USDT). Create separate test accounts without resetting existing history. |
 | Multi-timeframe strategy | Experimental (Coins.ph only) | 1h trend, 15m setup, 5m timing. Separate state from the baseline strategy. Spot data is only a futures-style research proxy. |
 | AI trade reviewer | Optional (off by default) | Numeric-feature veto only; cannot place orders, set size or override risk. No proof of improved returns. |
 | Windows login | Improvement needed | Windows uses browser Basic authentication; Android has a dedicated session-based login page. Repeated Windows 401s have been reported; exact cause is unconfirmed. |
@@ -30,10 +31,14 @@
 - [ ] Add or extend tests for correct/incorrect credentials, missing/expired sessions, restart, unauthenticated API calls, and protection of control endpoints. Fix the Windows 401 experience without removing access controls.
 - [ ] Validate startup on Windows and Android; verify status, strategy, symbol, timeframe, last feed check, and error/paused state visibly in the dashboard.
 - [ ] Test existing BTC paper workflow and preserve prior state. Keep separate state files per feed, symbol and strategy.
+- [ ] Add an authenticated paper-account settings page for Windows and Android: create a named virtual account with a custom starting balance (default 100 USDT; optional presets 100, 500, 1,000 and 5,000 USDT). Validate finite positive amounts within the engine's supported range (up to 1,000,000 USDT); reject invalid values and clearly label all balances as simulated.
+- [ ] Store the initial balance and account ID with each account's persisted state; separate accounts by ID, feed, symbol and strategy. Existing accounts must retain their original starting balance, trade history and equity curve. When migrating legacy state, preserve its original 100 USDT starting balance and do not rewrite history. Compute net P&L, returns, position sizing, drawdown and daily limits from each account's own persisted configuration, never a global newly selected starting balance.
+- [ ] Allow explicit account creation, selection and comparison. Never silently top up, overwrite, reset, or switch away from an active account with an open paper position or pending order; require a safe, explicitly approved transition. Prevent concurrent workers writing the same account. Keep the current risk and leverage limits unchanged.
+- [ ] Add regression tests for custom and default balances, invalid inputs, independent accounts, legacy migration and reload, accurate P&L/drawdown/daily budgets, account switching safeguards, unauthorized settings requests, and preservation of existing trades.
 - [ ] Verify STRK/USDT market data using a permitted source; confirm completed candles, timestamps, freshness, continuity and volume. Do not bypass regional restrictions, disable TLS or connect exchange credentials.
 - [ ] Make the dashboard clearly distinguish simulated data, real spot-price proxy data, and futures candle data.
 
-**Acceptance:** Dashboard login works on both platforms; tests demonstrate that unauthorized requests cannot control the bot; market-data failures pause new entries and show a useful message; no old history is silently reset. Real order execution stays locked.
+**Acceptance:** Dashboard login works on both platforms; tests demonstrate that unauthorized requests cannot control the bot; market-data failures pause new entries and show a useful message; no old history is silently reset. New paper accounts can use a validated custom starting balance, while older accounts retain their original equity baseline, trade history and risk calculations. Real order execution stays locked.
 
 ### Phase 2 — Expand paper analysis and watchlist
 

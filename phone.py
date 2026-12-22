@@ -15,7 +15,8 @@ from pathlib import Path
 from advisor import make_review
 from activity import FeedActivity
 from multi import MultiTimeframeEngine
-from engine import PaperEngine, Rules
+from engine import PaperEngine
+from paper_accounts import PaperAccounts, AccountError, scope_path, scope_lease
 from market import DEMO_START, demo_candle, mexc_candles, coins_candles, describe_feed_error
 
 ROOT = Path(__file__).resolve().parent
@@ -34,12 +35,9 @@ class PhoneBot:
         engine_class=MultiTimeframeEngine if strategy=="multi" else PaperEngine
         self.seconds=engine_class.bar_seconds
         self.lock = threading.RLock()
-        self.state = Path(state_dir or ROOT / "state" / "phone") / (
-            f"{feed}_{symbol if feed != 'demo' else 'DEMO'}" + ("_multi" if strategy=="multi" else "") + ".json"
-        )
-        self.state.parent.mkdir(parents=True, exist_ok=True)
-        self.engine = engine_class(Rules(), json.loads(self.state.read_text()) if self.state.exists() else None)
-        self.engine.pause(True)
+        self.state = scope_path(state_dir or ROOT / "state" / "phone", feed, symbol, strategy)
+        self.accounts = PaperAccounts(self.state, engine_class)
+        self.engine = self.accounts.engine
         self.error = None
         self.last_poll = None
         self.activity = FeedActivity(candle_minutes=self.seconds//60)
@@ -49,9 +47,23 @@ class PhoneBot:
         self.save()
 
     def save(self):
-        temp = self.state.with_suffix(".tmp")
-        temp.write_text(json.dumps(self.engine.s, allow_nan=False), encoding="utf-8")
-        os.replace(temp, self.state)
+        self.accounts.save()
+
+    def create_account(self, body):
+        with self.lock:
+            if set(body)!={"name","starting_balance"}:raise AccountError("Invalid account fields.")
+            return {"id":self.accounts.create(body["name"],body["starting_balance"]),"mode":"PAPER"}
+
+    def select_account(self, body):
+        with self.lock:
+            if set(body)!={"id","expected_id"}:raise AccountError("Invalid selection fields.")
+            before=self.accounts.active_id
+            self.accounts.select(body["id"],body["expected_id"])
+            self.engine=self.accounts.engine
+            if before!=self.accounts.active_id:
+                self.activity=FeedActivity(candle_minutes=self.seconds//60)
+                self.last_poll=None
+            return {"ok":True,"mode":"PAPER"}
 
     def tick(self, count=1):
         with self.lock:
@@ -95,10 +107,12 @@ class PhoneBot:
             data.update(feed=self.feed, symbol=self.symbol if self.feed != "demo" else "DEMO_USDT",
                         error=self.error, ai_review=bool(self.review), last_poll=self.last_poll,
                         activity=self.activity.status(),server_time=int(time.time()),poll_interval=4 if self.feed=='demo' else 30)
+            data.update(self.accounts.status_fields())
             return data
 
-    def control(self, action):
+    def control(self, action, expected=None):
         with self.lock:
+            if expected is not None and expected!=self.accounts.active_id:return 409
             if action == "live":
                 return 403
             if action == "step":
@@ -235,6 +249,20 @@ def make_server(bot, password, port=8080):
             if self.headers.get("X-Bot-Action") != "1":
                 self.respond(403, {"error": "Action header required"})
                 return
+            if self.path in ("/api/paper/accounts","/api/paper/select"):
+                try:
+                    length=int(self.headers.get("Content-Length","0"))
+                    if not 0<length<=8192 or self.headers.get("Transfer-Encoding") or self.headers.get("Content-Type","").split(";")[0].strip()!="application/json":
+                        raise ValueError("Invalid JSON request")
+                    body=json.loads(self.rfile.read(length))
+                    if type(body) is not dict:raise ValueError("Invalid JSON object")
+                    result=bot.create_account(body) if self.path.endswith("accounts") else bot.select_account(body)
+                    self.respond(200,result)
+                except AccountError as exc:
+                    self.respond(exc.status,{"error":str(exc)})
+                except (ValueError,UnicodeError):
+                    self.respond(400,{"error":"Invalid account request"})
+                return
             # No request bodies are required or accepted by these local controls.
             if self.headers.get("Content-Length", "0") != "0" or self.headers.get("Transfer-Encoding"):
                 self.respond(400, {"error": "No body expected"})
@@ -242,7 +270,7 @@ def make_server(bot, password, port=8080):
             if not self.path.startswith("/api/control/"):
                 self.respond(404, {"error": "Not found"})
                 return
-            code = bot.control(self.path.removeprefix("/api/control/"))
+            code = bot.control(self.path.removeprefix("/api/control/"), self.headers.get("X-Paper-Account"))
             self.respond(code, {"ok": code == 200, "mode": "PAPER"})
 
     # Never expose phone mode on a LAN or public network.
@@ -255,30 +283,33 @@ def main():
         raise SystemExit("Password must have at least 16 characters. Run again.")
     feed=os.getenv("MARKET_FEED", "demo").lower()
     symbol=os.getenv("COINS_SYMBOL" if feed=="coins" else "MEXC_SYMBOL", "BTC_USDT")
-    bot = PhoneBot(feed, symbol,
-                   review=make_review(),strategy=os.getenv("BOT_STRATEGY","baseline").lower())
-    server = make_server(bot, password, int(os.getenv("BOT_PORT", "8080")))
-    stop = threading.Event()
+    strategy=os.getenv("BOT_STRATEGY","baseline").lower()
+    if feed not in ("demo","mexc","coins") or not re.fullmatch(r"[A-Z0-9]{2,20}_USDT",symbol) or strategy not in ("baseline","multi"):
+        raise SystemExit("Invalid paper configuration.")
+    with scope_lease(scope_path(ROOT / "state" / "phone",feed,symbol,strategy)):
+        bot = PhoneBot(feed, symbol,
+                       review=make_review(),strategy=strategy)
+        server = make_server(bot, password, int(os.getenv("BOT_PORT", "8080")))
+        stop = threading.Event()
 
-    def worker():
-        while not stop.is_set():
-            bot.tick()
-            stop.wait(4 if bot.feed == "demo" else 30)
+        def worker():
+            while not stop.is_set():
+                bot.tick()
+                stop.wait(4 if bot.feed == "demo" else 30)
 
-    thread = threading.Thread(target=worker, daemon=True)
-    thread.start()
-    print("Futures Sentinel · PAPER ONLY", flush=True)
-    print(f"Open http://127.0.0.1:{server.server_port} in Chrome on this phone.", flush=True)
-    print("Username: owner | password: the one you chose. Keep Termux running. Ctrl+C to stop.", flush=True)
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        print("\nStopping paper bot.")
-    finally:
-        stop.set()
-        server.server_close()
-        thread.join(timeout=15)
-
+        thread = threading.Thread(target=worker, daemon=True)
+        thread.start()
+        print("Futures Sentinel · PAPER ONLY", flush=True)
+        print(f"Open http://127.0.0.1:{server.server_port} in Chrome on this phone.", flush=True)
+        print("Username: owner | password: the one you chose. Keep Termux running. Ctrl+C to stop.", flush=True)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            print("\nStopping paper bot.")
+        finally:
+            stop.set()
+            server.server_close()
+            thread.join()
 
 if __name__ == "__main__":
     main()

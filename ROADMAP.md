@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | Automatic market analysis | Implemented (paper) | EMA, RSI, ATR, volume, entry filters, feed checks and candle decision logs. |
 | Paper trading | Implemented | Simulated USDT wallet, fees/slippage assumptions, position sizing, stops and targets; no real orders. |
-| Configurable paper starting balance and saved accounts | Planned | Default 100 virtual USDT; user-defined amount and presets (100, 500, 1,000, 5,000 USDT). Create separate test accounts without resetting existing history. |
+| Configurable paper starting balance and saved accounts | Implementation ready for owner testing | Default 100 virtual USDT; user-defined amount and presets (100, 500, 1,000, 5,000 USDT). Create separate test accounts without resetting existing history. |
 | Multi-timeframe strategy | Experimental (Coins.ph only) | 1h trend, 15m setup, 5m timing. Separate state from the baseline strategy. Spot data is only a futures-style research proxy. |
 | AI trade reviewer | Optional (off by default) | Numeric-feature veto only; cannot place orders, set size or override risk. No proof of improved returns. |
 | Windows login | Improvement needed | Windows uses browser Basic authentication; Android has a dedicated session-based login page. Repeated Windows 401s have been reported; exact cause is unconfirmed. |
@@ -93,8 +93,12 @@ Live order submission is a separate future decision. Do not remove the current l
 5. Keep confidential data and credentials out of the public repository. Do not introduce real-order submission or withdrawal functionality while live trading is locked.
 6. Avoid claims of guaranteed profit, automated passive income, or unverified accuracy. Treat the bot as a research and risk-management tool.
 
+## Paper-account implementation checkpoint
+
+The custom-balance/account feature is implemented in this change and passed 36 automated tests in the development environment, including new migration, account-switching, risk, API authorization, restart and process-lock tests. Windows/Android device-level dashboard testing and owner review remain required; do not mark the broader Phase 1 complete until validated. The old Windows Basic-auth behavior is unchanged by this feature.
+
 ## Immediate next task
 
-Fix the Windows login experience (Phase 1), verify it with tests, then validate the chosen STRK paper market-data feed. Continue collecting paper evidence before evaluating any actual exchange execution.
+Test the Paper accounts panel on the owner's Windows PC and Android device. Fix the Windows login experience (Phase 1), verify it with tests, then validate the chosen STRK paper market-data feed. Continue collecting paper evidence before evaluating any actual exchange execution.
 
 See [README.md](README.md) for startup commands, current risk assumptions, existing tests and detailed live-readiness limitations, and [ANDROID.md](ANDROID.md) for Android setup.

@@ -8,6 +8,8 @@ import secrets
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.cookies import SimpleCookie, CookieError
+from urllib.parse import parse_qs
 from pathlib import Path
 
 from advisor import make_review
@@ -119,12 +121,13 @@ def make_server(bot, password, port=8080):
     if len(password) < 16:
         raise ValueError("Choose at least 16 password characters.")
     expected = base64.b64encode(("owner:" + password).encode()).decode()
+    session_token = secrets.token_urlsafe(32)
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
             pass  # Never log headers, query strings or credentials.
 
-        def respond(self, status, body, content_type="application/json", challenge=False):
+        def respond(self, status, body, content_type="application/json", headers=None):
             if not isinstance(body, bytes):
                 body = json.dumps(body, allow_nan=False).encode()
             self.send_response(status)
@@ -135,31 +138,98 @@ def make_server(bot, password, port=8080):
             self.send_header("X-Frame-Options", "DENY")
             self.send_header("Content-Security-Policy",
                 "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
-                "connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'")
-            if challenge:
-                self.send_header("WWW-Authenticate", 'Basic realm="Futures Sentinel", charset="UTF-8"')
+                "connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+            for key, value in (headers or {}).items():
+                self.send_header(key, value)
             self.end_headers()
             self.wfile.write(body)
 
-        def permitted(self):
-            supplied = self.headers.get("Authorization", "")
-            # Compare bytes so malformed non-ASCII values cannot crash the request.
-            if not secrets.compare_digest(supplied.encode(), ("Basic " + expected).encode()):
-                self.respond(401, {"error": "Sign in required"}, challenge=True)
+        def local_host(self):
+            # Reject DNS-rebinding/non-local Host headers before serving data.
+            allowed = {f"127.0.0.1:{self.server.server_port}", f"localhost:{self.server.server_port}"}
+            if self.headers.get("Host", "").lower() not in allowed:
+                self.respond(403, {"error": "Use the local dashboard address"})
+                return False
+            origin = self.headers.get("Origin")
+            if origin is not None and origin != "http://" + self.headers["Host"]:
+                self.respond(403, {"error": "Cross-origin request refused"})
                 return False
             return True
 
+        def cookie_name(self):
+            return f"sentinel_session_{self.server.server_port}"
+
+        def authenticated(self):
+            try:
+                cookie = SimpleCookie(self.headers.get("Cookie", ""))
+                session = cookie.get(self.cookie_name())
+                if session and secrets.compare_digest(session.value.encode(), session_token.encode()):
+                    return True
+            except (CookieError, ValueError):
+                pass
+            # Keep compatibility for explicitly authenticated local API clients.
+            supplied = self.headers.get("Authorization", "")
+            return secrets.compare_digest(supplied.encode(), ("Basic " + expected).encode())
+
+        def permitted(self):
+            if not self.authenticated():
+                # Never issue a browser Basic-Auth challenge: background polls
+                # would otherwise reopen the modal repeatedly on Android.
+                self.respond(401, {"error": "Sign in required"})
+                return False
+            return True
+
+        def login_page(self, error=False):
+            html = (ROOT / "static" / "login.html").read_text(encoding="utf-8")
+            if error:
+                html = html.replace('id="login-error" hidden', 'id="login-error"')
+            self.respond(401 if error else 200, html.encode(), "text/html; charset=utf-8")
+
         def do_GET(self):
-            if not self.permitted():
+            if not self.local_host():
                 return
             if self.path == "/":
-                self.respond(200, (ROOT / "static" / "index.html").read_bytes(), "text/html; charset=utf-8")
-            elif self.path == "/api/status":
+                if self.authenticated():
+                    self.respond(200, (ROOT / "static" / "index.html").read_bytes(), "text/html; charset=utf-8")
+                else:
+                    self.login_page()
+                return
+            if not self.permitted():
+                return
+            if self.path == "/api/status":
                 self.respond(200, bot.status())
             else:
                 self.respond(404, {"error": "Not found"})
 
+        def login(self):
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if (not 0 < length <= 8192 or self.headers.get("Transfer-Encoding")
+                    or self.headers.get("Content-Type", "").split(";")[0].strip() != "application/x-www-form-urlencoded"):
+                    raise ValueError("Invalid form")
+                fields = parse_qs(self.rfile.read(length).decode("utf-8"), strict_parsing=True,
+                                  keep_blank_values=True, errors="strict", max_num_fields=2)
+                if set(fields) != {"username", "password"} or any(len(v) != 1 for v in fields.values()):
+                    raise ValueError("Invalid fields")
+            except (ValueError, UnicodeError):
+                self.respond(400, {"error": "Invalid login form. Reload the dashboard."})
+                return
+            user_ok = secrets.compare_digest(fields["username"][0].encode(), b"owner")
+            password_ok = secrets.compare_digest(fields["password"][0].encode(), password.encode())
+            if not (user_ok and password_ok):
+                self.login_page(error=True)
+                return
+            self.respond(303, b"", "text/plain", headers={
+                "Location": "/",
+                "Set-Cookie": f"{self.cookie_name()}={session_token}; Path=/; HttpOnly; SameSite=Strict",
+            })
+
         def do_POST(self):
+            if not self.local_host():
+                return
+            if self.path == "/login":
+                self.login()
+                return
             if not self.permitted():
                 return
             if self.headers.get("X-Bot-Action") != "1":

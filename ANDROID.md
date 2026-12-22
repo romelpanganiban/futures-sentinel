@@ -12,7 +12,7 @@ This is a phone-local paper simulator and browser dashboard, not a native APK. I
    ```
    If you already cloned it, use `cd futures-sentinel && git pull` instead.
 3. Choose a unique password of at least 16 characters when prompted. The password is not echoed and is not saved to the repo.
-4. In Chrome on the **same phone**, open http://127.0.0.1:8080 . Login username: `owner`; password: your chosen password.
+4. In Chrome on the **same phone**, open http://127.0.0.1:8080 . Use the Futures Sentinel sign-in page (not a browser authentication pop-up). Login username: `owner`; password: your chosen password. The local session expires when the bot restarts. If you previously saw repeated pop-ups, close the old tabs, update with `git pull`, and restart the bot. If a password was set through `DASHBOARD_PASSWORD`, it takes precedence over the interactive prompt; run `unset DASHBOARD_PASSWORD` before launching again to choose a new one.
 5. Tap **Start paper bot**. Try **Advance demo 30 bars** to test accelerated synthetic candles. This is virtual USDT, not actual exchange funds. Keep Termux running; to stop, return to Termux and press Ctrl+C. On restart, new entries start paused. Dashboard state is kept under the app's private Termux home directory; do not run multiple instances.
 6. Later, if public MEXC market-data access is locally authorized, you can stop and relaunch with `MARKET_FEED=mexc MEXC_SYMBOL=BTC_USDT python phone.py`. This is still candle replay paper trading with all the limitations in README, never actual orders. AI review is optional and off by default.
 

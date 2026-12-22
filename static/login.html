@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sign in · Futures Sentinel</title>
+<style>
+:root{color-scheme:dark;font:16px/1.5 system-ui,sans-serif;background:#0c1118;color:#ecf3fa}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px}
+main{width:min(100%,420px);background:#141d28;border:1px solid #263543;border-radius:16px;padding:24px}
+header{display:flex;align-items:center;flex-wrap:wrap;gap:8px;justify-content:space-between}
+h1{font-size:22px;letter-spacing:-.5px;margin:0}h2{font-size:18px;margin:24px 0 12px}
+.badge{color:#f2c475;font-size:12px;font-weight:700;border:1px solid #775c32;border-radius:20px;padding:4px 10px}
+p{color:#a2b2c3;font-size:14px;margin:10px 0 18px}
+label{font-weight:600;font-size:14px;display:block;margin:16px 0 6px}
+input,button{font:inherit;width:100%;border-radius:10px;border:1px solid #263543;padding:12px;min-height:48px}
+input{background:#101822;color:#ecf3fa}input:focus{outline:2px solid #66e2ad;outline-offset:2px}
+button{margin-top:22px;font-weight:700;color:#09241a;background:#66e2ad;cursor:pointer}
+.error{background:#362124;color:#ffb8b8;border:1px solid #855254;border-radius:9px;padding:10px}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Futures Sentinel</h1><span class="badge">PAPER ONLY</span></header>
+<h2>Sign in</h2>
+<p>Use the dashboard password you chose when starting the bot in Termux.</p>
+<p class="error" id="login-error" hidden role="alert">Incorrect username or password. Use <strong>owner</strong> and the exact password from Termux.</p>
+<form action="/login" method="post">
+<label for="username">Username</label>
+<input id="username" name="username" value="owner" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+<label for="password">Password</label>
+<input id="password" name="password" type="password" autocomplete="current-password" autocapitalize="none" required>
+<button type="submit">Sign in</button>
+</form>
+</main>
+</body>
+</html>

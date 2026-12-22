@@ -1,0 +1,95 @@
+# Futures Sentinel — Development Roadmap
+
+**Purpose:** A personal, self-hosted AI-assisted trading research bot. Develop and validate it with paper trading first. Real execution remains intentionally locked until all readiness gates are met.
+
+**Last updated:** 2026-12-22  
+**Current release:** v0.1 (paper-only)  
+**Source of truth:** This is a planning document, not a statement of proven trading performance. Implementation status reflects the repository and documentation; successful real-market operation and profitability still require independent testing.
+
+## Feature status
+
+| Feature | Status | Notes |
+| --- | --- | --- |
+| Automatic market analysis | Implemented (paper) | EMA, RSI, ATR, volume, entry filters, feed checks and candle decision logs. |
+| Paper trading | Implemented | Simulated USDT wallet, fees/slippage assumptions, position sizing, stops and targets; no real orders. |
+| Multi-timeframe strategy | Experimental (Coins.ph only) | 1h trend, 15m setup, 5m timing. Separate state from the baseline strategy. Spot data is only a futures-style research proxy. |
+| AI trade reviewer | Optional (off by default) | Numeric-feature veto only; cannot place orders, set size or override risk. No proof of improved returns. |
+| Windows login | Improvement needed | Windows uses browser Basic authentication; Android has a dedicated session-based login page. Repeated Windows 401s have been reported; exact cause is unconfirmed. |
+| STRK/USDT and additional market feeds | Planned / partial | Single-symbol STRK baseline via the existing MEXC connector is conditional on permitted public-data access and successful feed validation. Multi-timeframe STRK requires a supported data source. |
+| Multiple-coin scanner | Planned | Configurable watchlist, independent symbol data and strategy state, bounded aggregate paper exposure. |
+| News and sentiment analysis | Planned | Timestamped, attributed, deduplicated sources; uncertain data must not override risk controls. |
+| Telegram notifications | Planned | Optional alerts/reports; keep trading decisions local and secrets private. |
+| Read-only exchange account integration | Pending | Authenticated balance, positions and order reconciliation; no order or withdrawal permission. |
+| Automated real trading | Locked | No network-write execution adapter or live-mode bypass exists. Separate approval and all readiness gates required. |
+
+## Development phases and priorities
+
+### Phase 1 — Stabilize the paper prototype (next)
+
+- [ ] Replace repeated Windows browser Basic-auth challenges with a dedicated sign-in page and secure local sessions, preserving authentication, loopback binding, origin/action checks, and paper state.
+- [ ] Add or extend tests for correct/incorrect credentials, missing/expired sessions, restart, unauthenticated API calls, and protection of control endpoints. Fix the Windows 401 experience without removing access controls.
+- [ ] Validate startup on Windows and Android; verify status, strategy, symbol, timeframe, last feed check, and error/paused state visibly in the dashboard.
+- [ ] Test existing BTC paper workflow and preserve prior state. Keep separate state files per feed, symbol and strategy.
+- [ ] Verify STRK/USDT market data using a permitted source; confirm completed candles, timestamps, freshness, continuity and volume. Do not bypass regional restrictions, disable TLS or connect exchange credentials.
+- [ ] Make the dashboard clearly distinguish simulated data, real spot-price proxy data, and futures candle data.
+
+**Acceptance:** Dashboard login works on both platforms; tests demonstrate that unauthorized requests cannot control the bot; market-data failures pause new entries and show a useful message; no old history is silently reset. Real order execution stays locked.
+
+### Phase 2 — Expand paper analysis and watchlist
+
+- [ ] Generalize the multi-timeframe strategy to a suitable market data provider; retain complete 5m candles, 15m setup/ATR, and 1h trend confirmation.
+- [ ] Add a configurable multi-coin scanner (initial research watchlist: BTC/USDT and STRK/USDT where data is available). Preserve individual symbol state and display entry filters and HOLD reasons.
+- [ ] Add portfolio-wide paper limits, correlation/exposure considerations and safeguards against duplicate or excessive simultaneous entries.
+- [ ] Improve research simulation: funding, maintenance margin/liquidation assumptions, contract size and tick rounding, realistic spreads/slippage, order latency, partial fills, candle completion, gaps and restart behavior.
+- [ ] Add historical and forward paper reports, separated by strategy, symbol and data source. Track fees, funding, number of trades, win rate, net P&L, profit factor, expectancy and maximum drawdown.
+- [ ] Evaluate an initial sample of at least 50–100 completed out-of-sample paper trades across market conditions; extend testing when the sample is inconclusive. Win rate alone is not a readiness gate.
+
+**Acceptance:** Reproducible automated tests and realistic paper results, with transparent assumptions; no live funds or claims of guaranteed profitability.
+
+### Phase 3 — Optional AI, news and notifications
+
+- [ ] Improve the optional AI veto with strict schemas, timeouts, bounded cost, failure-to-HOLD behavior and an auditable decision log. Compare outcomes against the deterministic baseline; keep AI off by default.
+- [ ] Add timestamped news/sentiment inputs with trustworthy source attribution, freshness checks and prompt-injection resistance. Untrusted content is data, never executable instructions.
+- [ ] Add optional Telegram alerts for paper entries/exits, P&L, feed outages, pauses and daily/weekly summaries. Do not expose API keys or account secrets. Disable remote trading commands by default.
+- [ ] Add configurable alerts and clear operational logs without including credentials.
+
+**Acceptance:** Each integration is optional, tested, and non-blocking for mandatory risk protections. AI/news must never override risk limits or place orders directly.
+
+### Phase 4 — Read-only account integration (may be developed in parallel with paper testing)
+
+- [ ] Verify current local exchange authorization, account/API eligibility, supported derivatives products and exchange documentation before connecting an actual account.
+- [ ] Implement a signed read-only adapter for balances, positions, open orders, and contract metadata. Use fixtures/mocked responses for automated testing.
+- [ ] Keep secrets in secure local configuration, outside the public repository. Never ask for keys in GitHub issues, screenshots, chat, logs, or code.
+- [ ] Test actual connectivity only when permitted, with the least-privilege read-only key and no trading or withdrawal permissions.
+- [ ] Reconcile local state against exchange balances, positions and orders; flag mismatches and block new activity rather than guessing.
+
+**Acceptance:** Read-only access is independently validated in an eligible environment; no real order endpoints are reachable.
+
+### Phase 5 — Execution design, simulation and safety gates (not live)
+
+- [ ] Build and test an idempotent execution state machine with persisted order intents, unique client IDs, reconciliation after ambiguous responses, partial fills, reduce-only exits and exchange-native protective orders.
+- [ ] Add restart recovery, stale market/account data checks, disconnect handling, an emergency stop, bounded leverage/exposure, daily loss limits and manual intervention procedures.
+- [ ] Test rejected orders, network errors, duplicate requests, missing protections, orphaned orders, and persistence failures using mocks/replay.
+- [ ] Obtain an independent security and operational review. Confirm local authorization, API eligibility, correct exchange permissions and documented rollback/recovery procedures.
+- [ ] Review paper evidence and all limitations; no threshold or backtest result alone authorizes live trading.
+
+**Acceptance:** All safety gates are documented and reviewed. No production execution is enabled in this phase.
+
+### Phase 6 — Conditional live readiness (locked)
+
+Live order submission is a separate future decision. Do not remove the current lock or introduce a live-mode feature flag that silently bypasses it. Any future implementation requires current legal/exchange eligibility, independent review of the completed tests and risk controls, a separately approved deployment plan, and the owner's explicit authorization. Never enable real trading solely on a paper win rate. If requirements cannot be met, remain paper-only.
+
+## Working rules for GitHub Copilot and contributors
+
+1. Review this roadmap, [README.md](README.md) and existing tests before every implementation task.
+2. Work in small, reviewable changes with acceptance criteria. Preserve paper mode, local account security, and existing state; do not silently reset histories or change strategies.
+3. Add regression tests for changed behavior; run the full applicable test suite and report actual results, including failures or untested integrations.
+4. Do not move a planned feature to implemented until the corresponding change is merged and verified. Update this roadmap when work is completed or requirements change.
+5. Keep confidential data and credentials out of the public repository. Do not introduce real-order submission or withdrawal functionality while live trading is locked.
+6. Avoid claims of guaranteed profit, automated passive income, or unverified accuracy. Treat the bot as a research and risk-management tool.
+
+## Immediate next task
+
+Fix the Windows login experience (Phase 1), verify it with tests, then validate the chosen STRK paper market-data feed. Continue collecting paper evidence before evaluating any actual exchange execution.
+
+See [README.md](README.md) for startup commands, current risk assumptions, existing tests and detailed live-readiness limitations, and [ANDROID.md](ANDROID.md) for Android setup.

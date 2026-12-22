@@ -3,6 +3,7 @@
 <style>
 :root{color-scheme:dark;--bg:#0c1118;--card:#141d28;--line:#263543;--muted:#a2b2c3;--green:#66e2ad;--red:#ff888b;--gold:#f2c475}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:#ecf3fa;font:14px/1.55 system-ui,sans-serif}main{max-width:1080px;margin:auto;padding:22px 16px 52px}header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:22px}h1{font-size:23px;margin:0;letter-spacing:-.6px}h2{font-size:15px;margin:0 0 13px}.sub,.muted{color:var(--muted);font-size:12px}.pill{border:1px solid #775c32;color:var(--gold);background:#30251a;border-radius:30px;padding:5px 12px;font-weight:650;white-space:nowrap}.panel{background:var(--card);border:1px solid var(--line);border-radius:15px;padding:18px;margin-bottom:15px}.topline{display:flex;align-items:center;justify-content:space-between;gap:8px}.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:18px 0}.metric{padding:12px;background:#101822;border-radius:10px}.value{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;display:block;overflow-wrap:anywhere}.big{font-size:38px;letter-spacing:-1.2px;line-height:1.15;margin:8px 0}.positive{color:var(--green)}.negative{color:var(--red)}canvas{display:block;width:100%;height:160px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:15px}.controls{display:flex;gap:8px;flex-wrap:wrap}button{font:inherit;border:1px solid var(--line);border-radius:9px;padding:10px 14px;background:#1a2a37;color:#fff;min-height:44px;cursor:pointer}button.primary{background:#66e2ad;color:#09241a;border-color:#66e2ad;font-weight:700}button:disabled{opacity:.4;cursor:not-allowed}.notice{border-radius:9px;border:1px solid #775c32;padding:11px 13px;background:#292219;color:#f2d3a1;margin-top:12px}.rows{display:grid;grid-template-columns:1fr 1fr;gap:8px}.rows div{border-bottom:1px solid var(--line);padding:7px 0}.rows b{display:block}.scroll{overflow:auto;max-height:330px}table{width:100%;border-collapse:collapse;white-space:nowrap}td,th{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);font-size:12px}th{color:var(--muted)}.log{border-bottom:1px solid var(--line);padding:8px 0}.log time{display:block;color:var(--muted);font-size:11px}.status{margin-bottom:10px}.scan-state{padding:5px 10px;border-radius:30px;background:#101822;font-weight:650;font-size:12px}.scan-copy{margin:12px 0;padding:10px 12px;background:#101822;border-left:3px solid #66e2ad;border-radius:7px}.scan-logs summary{cursor:pointer;font-weight:600;padding:12px 0;color:#c9d8e8}.filter-results td{white-space:normal;vertical-align:top}.filter-results td:first-child{width:64%;padding-left:0}.filter-results th:first-child{padding-left:0}.filter-results td:not(:first-child){white-space:nowrap}.filter-results .yes{color:var(--green)}.filter-results .no{color:var(--muted)}.scan-logs .scroll{max-height:220px}@media(max-width:650px){.grid{grid-template-columns:1fr;gap:0}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.big{font-size:33px}.panel{padding:14px}header{align-items:start}.value{font-size:19px}}
+.rsi-panel{margin:16px 0;padding:14px;background:#101822;border:1px solid var(--line);border-radius:12px}.rsi-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}.rsi-number{font-size:26px;font-weight:750;font-variant-numeric:tabular-nums}.rsi-zone{font-size:12px;color:var(--muted);border:1px solid var(--line);border-radius:20px;padding:4px 9px}.rsi-scale{height:13px;background:linear-gradient(to right,#344b69 0 30%,#374452 30% 70%,#74543c 70% 100%);border-radius:20px;position:relative;margin:12px 6px 0}.rsi-marker{position:absolute;width:13px;height:19px;border:2px solid #101822;border-radius:5px;background:#fff;top:-3px;left:0;transform:translateX(-50%);box-shadow:0 0 0 1px #fff}.rsi-labels{display:flex;position:relative;justify-content:space-between;color:var(--muted);font-size:10px;height:24px;margin:5px 6px}.rsi-labels span{position:absolute;transform:translateX(-50%)}.rsi-labels span:first-child{transform:none}.rsi-labels span:last-child{transform:translateX(-100%)}.rsi-range{margin-top:10px}.rsi-range-title{display:flex;justify-content:space-between;gap:8px;align-items:center;font-size:12px}.rsi-range-track{position:relative;background:#263543;height:8px;border-radius:8px;margin:7px 6px 10px}.rsi-range-band{position:absolute;top:0;bottom:0;border-radius:6px}.rsi-short{left:28%;width:24%;background:#c97983}.rsi-long{left:48%;width:24%;background:#4cac82}.rsi-range-track .rsi-marker{width:9px;height:14px;top:-3px}.rsi-note{margin:10px 0 0;font-size:12px;color:var(--muted)}
 </style></head><body><main>
 <header><div><h1>Futures Sentinel</h1><span id="feed" class="sub">Connecting…</span></div><span class="pill">PAPER ONLY</span></header>
 <section class="panel"><div class="topline"><div><span class="muted">Simulated account equity</span><div id="equity" class="big">—</div><div id="pnl">—</div></div><div id="runstate" class="pill">Connecting</div></div>
@@ -12,6 +13,14 @@
 <section class="panel"><div class="topline"><h2>Market scan</h2><span id="scan-state" class="scan-state">Waiting for check</span></div>
 <div id="scan-health" class="rows"></div><p id="scan-reason" class="scan-copy">Waiting for a completed candle to analyze.</p>
 <div id="scan-indicators" class="rows"></div>
+<section class="rsi-panel" aria-label="Relative strength index">
+<div class="rsi-head"><div><div class="muted">RSI (14) · latest closed candle</div><div class="rsi-number" id="rsi-value">—</div></div><span id="rsi-zone" class="rsi-zone">Waiting for candle</span></div>
+<div class="rsi-scale" role="img" id="rsi-scale" aria-label="RSI scale 0 to 100"><span class="rsi-marker" id="rsi-mark" hidden></span></div>
+<div class="rsi-labels"><span style="left:0%">0</span><span style="left:30%">30</span><span style="left:50%">50</span><span style="left:70%">70</span><span style="left:100%">100</span></div>
+<div class="rsi-range"><div class="rsi-range-title"><span><b>SHORT:</b> RSI &gt; 28 and &lt; 52</span><b id="rsi-short-state" class="muted">—</b></div><div class="rsi-range-track"><span class="rsi-range-band rsi-short"></span><span id="rsi-short-mark" class="rsi-marker" hidden></span></div></div>
+<div class="rsi-range"><div class="rsi-range-title"><span><b>LONG:</b> RSI &gt; 48 and &lt; 72</span><b id="rsi-long-state" class="muted">—</b></div><div class="rsi-range-track"><span class="rsi-range-band rsi-long"></span><span id="rsi-long-mark" class="rsi-marker" hidden></span></div></div>
+<p class="rsi-note" id="rsi-explain">RSI is a momentum indicator from 0 to 100. Entry requires all filters, not RSI alone.</p>
+</section>
 <table class="filter-results" aria-label="Entry condition results"><thead><tr><th>Entry filter</th><th>Long</th><th>Short</th></tr></thead><tbody id="scan-checks"></tbody></table>
 <p id="scan-candle" class="muted">A new strategy decision is made only after a candle closes.</p>
 <details class="scan-logs" open><summary>Activity log (local time)</summary><div id="scan-activity" class="scroll muted">Waiting for first data check.</div></details>
@@ -31,6 +40,33 @@ function details(target,items){target.replaceChildren();for(let [k,v] of items){
 function logItems(target,items,formatter,empty){target.replaceChildren();if(!items.length){target.textContent=empty;return;}for(let e of items){let b=document.createElement('div'),t=document.createElement('time');b.className='log';t.textContent=formatter(e.time);b.append(t,document.createTextNode(e.message||e.reason));target.append(b)}}
 const localTime=n=>n?new Date(n*1000).toLocaleString(undefined,{hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:true}):'—';
 const metric=n=>Number.isFinite(n)?n.toFixed(2):'—';
+function rsiInterpretation(rsi){
+  if(!Number.isFinite(rsi)||rsi<0||rsi>100)return 'Waiting for candle';
+  if(rsi<30)return 'Oversold zone';
+  if(rsi>70)return 'Overbought zone';
+  return 'Neutral zone';
+}
+function renderRsi(f,checks){
+  const rsi=f?.rsi, valid=Number.isFinite(rsi)&&rsi>=0&&rsi<=100;
+  const zone=rsiInterpretation(rsi);
+  set('rsi-value',valid?rsi.toFixed(2):'—');
+  set('rsi-zone',zone);
+  el('rsi-scale').setAttribute('aria-label',valid?'RSI '+rsi.toFixed(2)+' out of 100, '+zone:'RSI scale, awaiting data');
+  for(let id of ['rsi-mark','rsi-short-mark','rsi-long-mark']){
+    let mark=el(id);mark.hidden=!valid;if(valid)mark.style.left=rsi+'%';
+  }
+  const check=checks.find(c=>c.name.startsWith('RSI'));
+  for(let side of ['short','long']){
+    let target=el('rsi-'+side+'-state'),pass=valid&&check?check[side]:null;
+    target.textContent=pass===null?'—':pass?'RSI Pass':'RSI Wait';
+    target.className=pass===true?'positive':pass===false?'muted':'muted';
+  }
+  const help=!valid?'Waiting for a completed candle.':
+    zone==='Oversold zone'?'RSI below 30: recent selling momentum is strong. A rebound is possible, not guaranteed.':
+    zone==='Overbought zone'?'RSI above 70: recent buying momentum is strong. A pullback is possible, not guaranteed.':
+    'RSI between 30 and 70: neither traditional extreme is present.';
+  set('rsi-explain',help+' RSI alone does not open a position; all entry and risk filters must pass.');
+}
 function renderScan(s){
   const a=s.activity||{}, entries=s.analysis_log||[], latest=entries[entries.length-1], f=latest?.indicators;
   const age=a.last_success?Math.max(0,s.server_time-a.last_success):null;
@@ -40,7 +76,8 @@ function renderScan(s){
   details(el('scan-health'),[['Last successful check',localTime(a.last_success)],['Last attempt',localTime(a.last_attempt)],['Checks this session',String(a.attempts||0)],['Completed checks',String(a.successes||0)],['Failed checks',String(a.errors||0)],['Age of data check',age===null?'—':age+' s']]);
   const current=s.history?.[s.history.length-1];
   set('scan-reason',latest?.reason||'Waiting for a new completed candle. Prior paper history retained.');
-  details(el('scan-indicators'),[['Last closed price',current?price(current.close)+' USDT':'—'],['Technical signal',s.last_signal||'—'],['EMA 9',f?price(f.ema9):'—'],['EMA 21',f?price(f.ema21):'—'],['RSI (14)',f?metric(f.rsi):'—'],['Volume ratio',f?metric(f.volume_ratio)+'×':'—'],['ATR / price',f?metric(f.atr/f.price*100)+'%':'—'],['Pending candidate',s.pending?s.pending.side:'None']]);
+  details(el('scan-indicators'),[['Last closed price',current?price(current.close)+' USDT':'—'],['Technical signal',s.last_signal||'—'],['EMA 9',f?price(f.ema9):'—'],['EMA 21',f?price(f.ema21):'—'],['Volume ratio',f?metric(f.volume_ratio)+'×':'—'],['ATR / price',f?metric(f.atr/f.price*100)+'%':'—'],['Pending candidate',s.pending?s.pending.side:'None']]);
+  renderRsi(f,latest?.checks||[]);
   const checks=el('scan-checks');checks.replaceChildren();
   for(let check of latest?.checks||[]){let tr=document.createElement('tr'),td=document.createElement('td');td.textContent=check.name;tr.append(td);for(let side of ['long','short']){let t=document.createElement('td');t.textContent=check[side]?'Pass':'Wait';t.className=check[side]?'yes':'no';tr.append(t)}checks.append(tr);}
   set('scan-candle',latest?'Last strategy evaluation: '+time(latest.time)+' UTC (candle open time). Re-evaluates after the next candle closes.':'A new strategy evaluation is made when the next completed candle arrives.');

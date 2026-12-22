@@ -18,6 +18,10 @@ This is a phone-local paper simulator and browser dashboard, not a native APK. I
 
 Android may stop background processes, especially with the screen locked, low memory or battery optimizations. No guarantee of continuous execution. Do not rely on this phone-hosted research prototype to protect real positions. No keys, account integration, withdrawals, or live trading are needed for this version; native live execution remains locked. The browser server binds only to loopback and is not available to other network devices.
 
+## Custom paper accounts
+
+Use the **Paper accounts** panel to create a named virtual account with your preferred starting balance (the default is still 100 USDT). Pause entries, wait until no position or pending order is open, then switch to the new account. Your previous history is retained separately. Switching starts paused, and only the currently selected account is evaluated. No real deposit or exchange key is needed. See [Paper accounts](README.md#paper-accounts-and-custom-starting-balances).
+
 ## Test
 ```sh
 python -m unittest discover -s tests -p 'test_phone.py' -v

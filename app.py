@@ -1,0 +1,126 @@
+"""Run one worker only. Dashboard is loopback-only unless explicitly configured."""
+import asyncio, json, os, secrets, threading, time, re
+from contextlib import asynccontextmanager
+from pathlib import Path
+from fastapi import FastAPI, Depends, HTTPException, Request
+from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from engine import PaperEngine, Rules
+from market import demo_candle, DEMO_START, mexc_candles
+from advisor import make_review
+
+ROOT=Path(__file__).resolve().parent
+MODE=os.getenv("MARKET_FEED","demo").lower()
+if MODE not in ("demo","mexc"):raise RuntimeError("MARKET_FEED must be demo or mexc")
+SYMBOL=os.getenv("MEXC_SYMBOL","BTC_USDT")
+if not re.fullmatch(r"[A-Z0-9]{2,20}_USDT",SYMBOL):raise RuntimeError("Invalid MEXC_SYMBOL")
+PASSWORD=os.getenv("DASHBOARD_PASSWORD","")
+if len(PASSWORD)<16:raise RuntimeError("Set DASHBOARD_PASSWORD to at least 16 characters.")
+RULES=Rules()
+STATE=Path(os.getenv("BOT_STATE_DIR",str(ROOT/"state")))/f"{MODE}_{SYMBOL if MODE=='mexc' else 'DEMO'}.json"
+STATE.parent.mkdir(parents=True,exist_ok=True)
+REVIEW=make_review()
+LOCK=threading.RLock()
+engine=PaperEngine(RULES,json.loads(STATE.read_text()) if STATE.exists() else None)
+engine.pause(True) # Restart is always disarmed for new entries.
+error=None
+last_poll=None
+
+def save():
+    tmp=STATE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(engine.s,allow_nan=False),encoding="utf-8")
+    os.replace(tmp,STATE)
+
+def tick(count=1):
+    global error,last_poll
+    with LOCK:
+        try:
+            if MODE=="demo":
+                i=(engine.s["last_time"]-DEMO_START)//900+1 if engine.s["last_time"] else 0
+                for j in range(count):
+                    engine.process(demo_candle(i+j), REVIEW);save()
+            else:
+                last=engine.s["last_time"]
+                bars=mexc_candles(SYMBOL,last)
+                now=int(time.time())
+                if not bars and (not last or now-last>1800):
+                    raise RuntimeError("No fresh completed candles")
+                if bars and (now-bars[-1].time>1800 or any(b.time-a.time!=900 for a,b in zip(bars,bars[1:])) or (last and bars[0].time-last!=900)):
+                    raise RuntimeError("Stale or missing market candles; review data before resuming")
+                for i,c in enumerate(bars):
+                    # Only the freshest closed bar may generate a candidate; never trade backlog.
+                    engine.process(c, REVIEW, allow_entries=bool(last and len(bars)==1 and i==len(bars)-1))
+                    save()
+            error=None
+            last_poll=int(time.time())
+        except Exception as exc:
+            error=f"{type(exc).__name__}: market/engine update failed; new entries paused"
+            engine.pause(True); save()
+            # Don't return raw HTTP request errors, which may contain sensitive data.
+        return error
+
+@asynccontextmanager
+async def lifespan(app):
+    if not engine.s["history"] and MODE=="demo":
+        with LOCK:
+            for i in range(40):engine.process(demo_candle(i),allow_entries=False)
+            save()
+    async def loop():
+        while True:
+            await asyncio.to_thread(tick)
+            await asyncio.sleep(4 if MODE=="demo" else 30)
+    task=asyncio.create_task(loop())
+    try:yield
+    finally:
+        task.cancel()
+        try:await task
+        except asyncio.CancelledError:pass
+app=FastAPI(title="Futures Sentinel",docs_url=None,redoc_url=None,openapi_url=None,lifespan=lifespan)
+security=HTTPBasic()
+def require(credentials:HTTPBasicCredentials=Depends(security)):
+    if not(secrets.compare_digest(credentials.username.encode(),b"owner") and secrets.compare_digest(credentials.password.encode(),PASSWORD.encode())):
+        raise HTTPException(401,"Invalid login",headers={"WWW-Authenticate":"Basic"})
+def action_guard(request:Request):
+    if request.headers.get("X-Bot-Action")!="1":raise HTTPException(403,"Action header required")
+@app.middleware("http")
+async def secure_headers(request,call_next):
+    result=await call_next(request)
+    result.headers["Cache-Control"]="no-store"
+    result.headers["X-Content-Type-Options"]="nosniff"
+    result.headers["X-Frame-Options"]="DENY"
+    result.headers["Content-Security-Policy"]="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'"
+    return result
+
+@app.get("/",response_class=HTMLResponse,dependencies=[Depends(require)])
+def index():return (ROOT/"static/index.html").read_text(encoding="utf-8")
+
+@app.get("/api/status",dependencies=[Depends(require)])
+def status():
+    with LOCK:
+        data=engine.status()
+        data.update(feed=MODE,symbol=SYMBOL if MODE=="mexc" else "DEMO_USDT",
+                    error=error,ai_review=bool(REVIEW),last_poll=last_poll)
+        return JSONResponse(data)
+
+@app.post("/api/control/{action}",dependencies=[Depends(require),Depends(action_guard)])
+def control(action:str):
+    if action=="step":
+        if MODE!="demo":raise HTTPException(400,"Accelerated steps are demo only")
+        tick(30)
+    else:
+        with LOCK:
+            if action=="pause":engine.pause(True)
+            elif action=="resume":
+                if error:raise HTTPException(409,"Resolve feed or engine failure before resuming")
+                engine.pause(False)
+            elif action=="live":raise HTTPException(403,"Live execution unavailable in this release")
+            else:raise HTTPException(404,"Unknown action")
+            save()
+    return {"ok":True,"mode":"PAPER"}
+
+if __name__=="__main__":
+    import uvicorn
+    host=os.getenv("BOT_HOST","127.0.0.1")
+    if host!="127.0.0.1" and os.getenv("ALLOW_PRIVATE_NETWORK")!="yes":
+        raise RuntimeError("Use loopback or explicitly allow a trusted private network.")
+    uvicorn.run(app,host=host,port=int(os.getenv("BOT_PORT","8080")),workers=1)

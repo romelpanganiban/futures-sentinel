@@ -46,7 +46,7 @@ def demo_candle(i):
                   min(o,c)-rand.uniform(.09,.55),c,rand.uniform(70,170))
 
 
-def parse_coins_candles(rows, now):
+def parse_coins_candles(rows, now, seconds=900):
     """Coins.ph spot OHLCV uses millisecond timestamps and positional fields."""
     if not isinstance(rows, list):
         raise ValueError("Coins.ph returned an invalid candle response")
@@ -55,31 +55,34 @@ def parse_coins_candles(rows, now):
         if not isinstance(row, list) or len(row)<7:
             raise ValueError("Coins.ph candle shape invalid")
         opened, closed = int(row[0]), int(row[6])
-        if opened%900000 or closed not in (opened+899999, opened+900000):
-            raise ValueError("Coins.ph candle timestamps not aligned to 15 minutes")
+        if opened%(seconds*1000) or closed not in (opened+seconds*1000-1, opened+seconds*1000):
+            raise ValueError("Coins.ph candle timestamps not aligned to interval")
         c=Candle(opened//1000, *(float(x) for x in row[1:6]))
         if not c.valid():raise ValueError("Invalid Coins.ph candle")
-        if c.time+900<=now:bars.append(c)
+        if c.time+seconds<=now:bars.append(c)
     bars.sort(key=lambda c:c.time)
     if len({c.time for c in bars})!=len(bars):raise ValueError("Duplicate Coins.ph candle")
     return bars
 
 
-def coins_candles(symbol,last=0,now=None):
+def coins_candles(symbol,last=0,now=None,interval="15m"):
     """Read-only SPOT prices for paper futures research; no exchange account."""
     if not re.fullmatch(r"[A-Z0-9]{2,20}_USDT",symbol):
         raise ValueError("Expected an underscore-separated USDT spot pair")
+    seconds={"5m":300,"15m":900}.get(interval)
+    if seconds is None:raise ValueError("Unsupported spot interval")
     now=int(time.time()) if now is None else now
-    start=last+900 if last else now-900*85
+    initial=720 if interval=="5m" else 85
+    start=last+seconds if last else now-seconds*initial
     if start>=now:return []
-    if last and now-start>900*980:
+    if last and now-start>seconds*980:
         raise RuntimeError("Data gap exceeds recoverable window; halt and review")
-    params={"symbol":symbol.replace("_",""),"interval":"15m","startTime":start*1000,
-            "endTime":now*1000,"limit":1000 if last else 100}
+    params={"symbol":symbol.replace("_",""),"interval":interval,"startTime":start*1000,
+            "endTime":now*1000,"limit":1000 if last else initial+15}
     url="https://api.pro.coins.ph/openapi/quote/v1/klines?"+urlencode(params)
     req=Request(url,headers={"Accept":"application/json","User-Agent":"FuturesSentinel/0.2"})
     with urlopen(req,timeout=12) as response: data=json.load(response)
-    return [c for c in parse_coins_candles(data,now) if c.time>last]
+    return [c for c in parse_coins_candles(data,now,seconds) if c.time>last]
 
 
 def describe_feed_error(exc):

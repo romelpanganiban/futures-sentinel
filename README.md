@@ -27,6 +27,9 @@ powershell -ExecutionPolicy Bypass -File .\start_windows.ps1
 ```
 Open `http://YOUR_COMPUTERS_PRIVATE_VPN_IP:8080` on your phone, login with owner and your password, and bookmark it. The computer must remain powered on, awake, connected and running the bot. If the computer is asleep/off, the phone dashboard and trading worker stop. The app does not provision a VPN, firewall or remote server for you.
 
+## Experimental multi-timeframe paper strategy
+Set `BOT_STRATEGY=multi MARKET_FEED=coins COINS_SYMBOL=BTC_USDT` in the environment before running the bot. The separate virtual account uses complete 5m spot candles to derive 1h trend and 15m setup, with 5m price/RSI timing and 15m ATR risk. Baseline remains default, and its wallet is separate. See [Android setup](ANDROID.md#optional-multi-timeframe-strategy-experimental-paper-only). No live orders or validated performance.
+
 ## Market scan logs
 The dashboard shows feed checks (actual local time), completed candle analyses (UTC), the current technical indicators, individual long/short entry filters, reasons for HOLD or other gates, and pending candidates. Poll logs are session-only; candle analysis logs are retained locally. The update adds observability without changing the baseline trading rules or resetting existing paper state.
 

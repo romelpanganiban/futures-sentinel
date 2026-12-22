@@ -3,7 +3,8 @@ import time
 from collections import deque
 
 class FeedActivity:
-    def __init__(self):
+    def __init__(self,candle_minutes=15):
+        self.candle_minutes=candle_minutes
         self.attempts=0
         self.successes=0
         self.errors=0
@@ -29,7 +30,7 @@ class FeedActivity:
             self.last_error=None
             result="OK"
             msg=(f"{processed} completed candle(s) processed; strategy evaluated." if processed
-                 else "Market data checked; no new completed 15-minute candle.")
+                 else f"Market data checked; no new completed {self.candle_minutes}-minute candle.")
         self.events.append({"time":now,"result":result,"message":msg})
 
     def status(self):

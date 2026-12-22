@@ -43,3 +43,20 @@ Reference: https://docs.coins.ph/rest-api/ (public quote API, Kline/Candlestick 
 The market scan panel displays the last successful and attempted market-data checks, recent check results, last completed candle price, EMA, RSI, ATR and volume filters for both directions, and the precise reason for the last candle's strategy decision. A successful poll with no new completed candle is normal. Polls are not new strategy decisions. Activity checks are session-only; up to 120 recent candle decisions are recorded alongside your existing local paper state.
 
 This is an observability-only update: no change to entry/risk rules, no API token cost, and no wallet reset. After stopping and updating the bot, new entries start paused as usual. Tap Start paper bot to resume. Any previously queued candidate is cleared on restart, as before.
+
+## Optional multi-timeframe strategy (experimental, paper-only)
+The existing baseline remains the default. A separate multi-timeframe account uses real completed 5-minute Coins.ph spot-proxy candles, aggregates only complete and contiguous 15-minute/1-hour bars, and starts with 100 virtual USDT:
+
+```sh
+cd ~/futures-sentinel
+git pull
+BOT_STRATEGY=multi MARKET_FEED=coins COINS_SYMBOL=BTC_USDT python phone.py
+```
+
+Only one server may run on port 8080. Stop the existing bot first; open the dashboard, wait for history to load (about 60 hours of 5-minute candles), and click Start paper bot. The 1h EMA 9/21 trend must agree with the original 15m setup filters; 5m price vs EMA 9 and 5m RSI (same directional ranges) must also pass. A valid 15m setup is eligible until the next 15m candle closes and can be queued only once. The simulated entry uses the next 5m candle open, stops/targets are evaluated with completed 5m candles, and 15m ATR is retained for risk calculation. There is no guarantee of more frequent or more profitable trades. All of the original spot-proxy and simulated fill caveats apply.
+
+To return to the original baseline, stop the bot and launch:
+```sh
+BOT_STRATEGY=baseline MARKET_FEED=coins COINS_SYMBOL=BTC_USDT python phone.py
+```
+Each strategy retains its own balance, trade history and analysis logs. No original wallet reset. Restart clears pending entries as before. Network/data checks are still about every 30 seconds and AI review stays off unless enabled explicitly. Do not connect funds.

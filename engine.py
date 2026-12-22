@@ -89,6 +89,20 @@ def features(history):
     return analyze_features(history)[0]
 
 class PaperEngine:
+    strategy_id="baseline"
+    bar_seconds=900
+    history_limit=240
+
+    def analyze(self):
+        f,checks=analyze_features(self.s["history"])
+        return f,checks,{}
+
+    def candidate_accepted(self,f):
+        pass
+
+    def warmup_reason(self,meta):
+        return f"Warm-up: {len(self.s['history'])}/32 candles available."
+
     def __init__(self,rules=Rules(),state=None):
         self.r=rules
         self.s=state or dict(balance=rules.starting_balance,position=None,pending=None,history=[],trades=[],
@@ -158,7 +172,7 @@ class PaperEngine:
         halt=s["day_pnl"]<=-s["day_start"]*r.daily_loss_fraction or s["balance"]<=0
         had_position=s["position"] is not None
         if pending and not had_position and not halt and not s["paused"] and allow_entries:
-            if c.time-pending["time"]==900:self._open(c,pending)
+            if c.time-pending["time"]==self.bar_seconds:self._open(c,pending)
             else:self.event("Skipped non-contiguous entry candle.",c.time)
         p=s["position"]
         if p:
@@ -173,16 +187,16 @@ class PaperEngine:
             elif stop_hit:self._close(c,p["stop"],"Stop loss")
             elif target_hit:self._close(c,p["target"],"Take profit")
         s["last_time"]=c.time
-        s["history"]=(s["history"]+[asdict(c)])[-240:]
+        s["history"]=(s["history"]+[asdict(c)])[-self.history_limit:]
         eq=self.equity(c.close)
         s["peak"]=max(s["peak"],eq)
         s["max_drawdown"]=max(s["max_drawdown"],(s["peak"]-eq)/max(s["peak"],.01))
         s["equity_curve"]=(s["equity_curve"]+[{"time":c.time,"value":eq}])[-500:]
-        f,checks=analyze_features(s["history"])
+        f,checks,meta=self.analyze()
         s["last_signal"]=f["side"] if f else "Warm-up"
         # Explain the original strategy gate order without changing any threshold.
         if not f:
-            reason=f"Warm-up: {len(s['history'])}/32 candles available."
+            reason=self.warmup_reason(meta)
         elif s["position"]:
             reason="Existing paper position; stop and target evaluated. No additional entry."
         elif f["side"]=="HOLD":
@@ -200,17 +214,19 @@ class PaperEngine:
             reason="Candidate blocked by balance or daily loss cutoff."
         elif review is None or review(f):
             s["pending"]={**f,"time":c.time}
+            self.candidate_accepted(f)
             self.event(f"{f['side']} candidate queued for next candle.",c.time)
             reason=f"{f['side']} candidate accepted. Await next completed candle for simulated entry evaluation."
         else:
             self.event("AI review vetoed or unavailable; entry skipped.",c.time)
             reason="AI review vetoed or unavailable; entry skipped."
         s["analysis_log"]=(s["analysis_log"]+[{"time":c.time,"signal":s["last_signal"],
-            "price":c.close,"indicators":f,"checks":checks,"reason":reason,"entry_eligible":allow_entries}])[-120:]
+            "price":c.close,"indicators":f,"checks":checks,"reason":reason,"entry_eligible":allow_entries,"timeframes":meta}])[-120:]
         return True
 
     def status(self):
         s=self.s; n=len(s["trades"]); wins=sum(t["pnl"]>0 for t in s["trades"])
         return {**s,"equity":self.equity(),"win_rate":wins/n*100 if n else None,"trade_count":n,
                 "net_pnl":self.equity()-self.r.starting_balance,
-                "rules":asdict(self.r),"mode":"PAPER","live_enabled":False}
+                "rules":asdict(self.r),"mode":"PAPER","live_enabled":False,
+                "strategy":self.strategy_id,"bar_seconds":self.bar_seconds}

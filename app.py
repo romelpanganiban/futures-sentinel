@@ -9,6 +9,7 @@ from engine import PaperEngine, Rules
 from market import demo_candle, DEMO_START, mexc_candles, coins_candles, describe_feed_error
 from advisor import make_review
 from activity import FeedActivity
+from multi import MultiTimeframeEngine
 
 ROOT=Path(__file__).resolve().parent
 MODE=os.getenv("MARKET_FEED","demo").lower()
@@ -18,15 +19,20 @@ if not re.fullmatch(r"[A-Z0-9]{2,20}_USDT",SYMBOL):raise RuntimeError("Invalid M
 PASSWORD=os.getenv("DASHBOARD_PASSWORD","")
 if len(PASSWORD)<16:raise RuntimeError("Set DASHBOARD_PASSWORD to at least 16 characters.")
 RULES=Rules()
-STATE=Path(os.getenv("BOT_STATE_DIR",str(ROOT/"state")))/f"{MODE}_{SYMBOL if MODE!='demo' else 'DEMO'}.json"
+STRATEGY=os.getenv("BOT_STRATEGY","baseline").lower()
+if STRATEGY not in ("baseline","multi") or (STRATEGY=="multi" and MODE!="coins"):
+    raise RuntimeError("Multi strategy is available only with Coins.ph spot-proxy paper data")
+ENGINE=MultiTimeframeEngine if STRATEGY=="multi" else PaperEngine
+SECONDS=ENGINE.bar_seconds
+STATE=Path(os.getenv("BOT_STATE_DIR",str(ROOT/"state")))/(f"{MODE}_{SYMBOL if MODE!='demo' else 'DEMO'}"+("_multi" if STRATEGY=="multi" else "")+".json")
 STATE.parent.mkdir(parents=True,exist_ok=True)
 REVIEW=make_review()
 LOCK=threading.RLock()
-engine=PaperEngine(RULES,json.loads(STATE.read_text()) if STATE.exists() else None)
+engine=ENGINE(RULES,json.loads(STATE.read_text()) if STATE.exists() else None)
 engine.pause(True) # Restart is always disarmed for new entries.
 error=None
 last_poll=None
-activity=FeedActivity()
+activity=FeedActivity(candle_minutes=SECONDS//60)
 
 def save():
     tmp=STATE.with_suffix(".tmp")
@@ -45,16 +51,17 @@ def tick(count=1):
                     processed+=int(engine.process(demo_candle(i+j), REVIEW));save()
             else:
                 last=engine.s["last_time"]
-                bars=(mexc_candles if MODE=="mexc" else coins_candles)(SYMBOL,last)
+                bars=coins_candles(SYMBOL,last,interval="5m") if STRATEGY=="multi" else (mexc_candles if MODE=="mexc" else coins_candles)(SYMBOL,last)
                 now=int(time.time())
-                if not bars and (not last or now-last>1800):
+                if not bars and (not last or now-last>SECONDS*2):
                     raise RuntimeError("No fresh completed candles")
-                if bars and (now-bars[-1].time>1800 or any(b.time-a.time!=900 for a,b in zip(bars,bars[1:])) or (last and bars[0].time-last!=900)):
+                if bars and (now-bars[-1].time>SECONDS*2 or any(b.time-a.time!=SECONDS for a,b in zip(bars,bars[1:])) or (last and bars[0].time-last!=SECONDS)):
                     raise RuntimeError("Stale or missing market candles; review data before resuming")
                 for i,c in enumerate(bars):
                     # Only the freshest closed bar may generate a candidate; never trade backlog.
                     processed+=int(engine.process(c, REVIEW, allow_entries=bool(last and len(bars)==1 and i==len(bars)-1)))
-                    save()
+                    if last:save()
+                if not last and bars:save()
             error=None
             last_poll=int(time.time())
             activity.finish(processed)

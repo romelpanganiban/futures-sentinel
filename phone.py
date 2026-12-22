@@ -12,6 +12,7 @@ from pathlib import Path
 
 from advisor import make_review
 from activity import FeedActivity
+from multi import MultiTimeframeEngine
 from engine import PaperEngine, Rules
 from market import DEMO_START, demo_candle, mexc_candles, coins_candles, describe_feed_error
 
@@ -19,22 +20,27 @@ ROOT = Path(__file__).resolve().parent
 
 
 class PhoneBot:
-    def __init__(self, feed="demo", symbol="BTC_USDT", state_dir=None, review=None):
+    def __init__(self, feed="demo", symbol="BTC_USDT", state_dir=None, review=None, strategy="baseline"):
         if feed not in ("demo", "mexc", "coins"):
             raise ValueError("Unsupported feed")
         if not re.fullmatch(r"[A-Z0-9]{2,20}_USDT", symbol):
             raise ValueError("Invalid symbol")
+        if strategy not in ("baseline","multi") or (strategy=="multi" and feed!="coins"):
+            raise ValueError("Multi strategy is available only with Coins.ph spot-proxy paper data")
         self.feed, self.symbol, self.review = feed, symbol, review
+        self.strategy=strategy
+        engine_class=MultiTimeframeEngine if strategy=="multi" else PaperEngine
+        self.seconds=engine_class.bar_seconds
         self.lock = threading.RLock()
         self.state = Path(state_dir or ROOT / "state" / "phone") / (
-            f"{feed}_{symbol if feed != 'demo' else 'DEMO'}.json"
+            f"{feed}_{symbol if feed != 'demo' else 'DEMO'}" + ("_multi" if strategy=="multi" else "") + ".json"
         )
         self.state.parent.mkdir(parents=True, exist_ok=True)
-        self.engine = PaperEngine(Rules(), json.loads(self.state.read_text()) if self.state.exists() else None)
+        self.engine = engine_class(Rules(), json.loads(self.state.read_text()) if self.state.exists() else None)
         self.engine.pause(True)
         self.error = None
         self.last_poll = None
-        self.activity = FeedActivity()
+        self.activity = FeedActivity(candle_minutes=self.seconds//60)
         if feed == "demo" and not self.engine.s["history"]:
             for i in range(40):
                 self.engine.process(demo_candle(i), allow_entries=False)
@@ -57,17 +63,21 @@ class PhoneBot:
                         processed+=int(self.engine.process(demo_candle(i + j), self.review))
                         self.save()
                 else:
-                    bars = (mexc_candles if self.feed == "mexc" else coins_candles)(self.symbol, last)
+                    if self.strategy=="multi":
+                        bars=coins_candles(self.symbol,last,interval="5m")
+                    else:
+                        bars=(mexc_candles if self.feed=="mexc" else coins_candles)(self.symbol,last)
                     now = int(time.time())
-                    if not bars and (not last or now - last > 1800):
+                    if not bars and (not last or now - last > self.seconds*2):
                         raise RuntimeError("No fresh closed candles")
-                    if bars and (now - bars[-1].time > 1800
-                        or any(b.time - a.time != 900 for a, b in zip(bars, bars[1:]))
-                        or (last and bars[0].time - last != 900)):
+                    if bars and (now - bars[-1].time > self.seconds*2
+                        or any(b.time - a.time != self.seconds for a, b in zip(bars, bars[1:]))
+                        or (last and bars[0].time - last != self.seconds)):
                         raise RuntimeError("Stale or missing market candles")
                     for c in bars:
                         processed+=int(self.engine.process(c, self.review, allow_entries=bool(last and len(bars) == 1)))
-                        self.save()
+                        if last:self.save()
+                    if not last and bars:self.save()
                 self.error = None
                 self.last_poll = int(time.time())
                 self.activity.finish(processed)
@@ -176,7 +186,7 @@ def main():
     feed=os.getenv("MARKET_FEED", "demo").lower()
     symbol=os.getenv("COINS_SYMBOL" if feed=="coins" else "MEXC_SYMBOL", "BTC_USDT")
     bot = PhoneBot(feed, symbol,
-                   review=make_review())
+                   review=make_review(),strategy=os.getenv("BOT_STRATEGY","baseline").lower())
     server = make_server(bot, password, int(os.getenv("BOT_PORT", "8080")))
     stop = threading.Event()
 

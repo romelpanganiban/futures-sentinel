@@ -1,6 +1,9 @@
 # Futures Sentinel — v0.1 (paper-only)
 Personal USDT-perpetual trading research bot. Designed for a Windows computer with a browser dashboard. Phone monitoring can be added over a trusted encrypted private network. **This release cannot transmit real orders.** No MEXC API key is needed or accepted by the app.
 
+## Run on Android
+For direct phone operation without a PC or Codespaces, see [Android setup](ANDROID.md). The phone runner uses the Python standard library and binds only to Android loopback. Paper-only.
+
 ## Start on Windows
 1. Install Python 3.11 or newer from https://www.python.org/downloads/ if it is not already installed.
 2. Extract this archive to a non-shared folder. Open PowerShell in the `futures-sentinel` folder.

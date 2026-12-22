@@ -23,3 +23,17 @@ Android may stop background processes, especially with the screen locked, low me
 python -m unittest discover -s tests -p 'test_phone.py' -v
 ```
 The other engine tests can be run with `python -m unittest discover -s tests -p 'test_bot.py' -v`. The desktop dashboard test requires separate FastAPI/httpx dependencies, unnecessary for Android mode.
+
+## Alternative data source: Coins.ph spot proxy
+If the MEXC connector fails, do not disable TLS or bypass regional controls. Use the independent Coins.ph spot-market data connector for research instead. No account, API key or deposit is required by this public endpoint. The simulator still estimates futures-style long/short outcomes, but spot prices cannot validate futures execution, funding, basis or liquidation. Verify actual feed availability on your phone.
+
+Stop the old worker using Ctrl+C, then:
+```sh
+cd ~/futures-sentinel
+git pull
+python -c 'from market import coins_candles; print(len(coins_candles("BTC_USDT")))'
+MARKET_FEED=coins COINS_SYMBOL=BTC_USDT python phone.py
+```
+A positive candle count confirms retrieval. If the diagnostic fails, do not proceed or bypass TLS. Report the error. The dashboard will identify this source as a spot proxy and start a separate $100 virtual wallet. It reads only 15-minute completed spot candles, and can pause on missing or stale data.
+
+Reference: https://docs.coins.ph/rest-api/ (public quote API, Kline/Candlestick data).

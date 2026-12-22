@@ -12,21 +12,21 @@ from pathlib import Path
 
 from advisor import make_review
 from engine import PaperEngine, Rules
-from market import DEMO_START, demo_candle, mexc_candles
+from market import DEMO_START, demo_candle, mexc_candles, coins_candles, describe_feed_error
 
 ROOT = Path(__file__).resolve().parent
 
 
 class PhoneBot:
     def __init__(self, feed="demo", symbol="BTC_USDT", state_dir=None, review=None):
-        if feed not in ("demo", "mexc"):
+        if feed not in ("demo", "mexc", "coins"):
             raise ValueError("Unsupported feed")
         if not re.fullmatch(r"[A-Z0-9]{2,20}_USDT", symbol):
             raise ValueError("Invalid symbol")
         self.feed, self.symbol, self.review = feed, symbol, review
         self.lock = threading.RLock()
         self.state = Path(state_dir or ROOT / "state" / "phone") / (
-            f"{feed}_{symbol if feed == 'mexc' else 'DEMO'}.json"
+            f"{feed}_{symbol if feed != 'demo' else 'DEMO'}.json"
         )
         self.state.parent.mkdir(parents=True, exist_ok=True)
         self.engine = PaperEngine(Rules(), json.loads(self.state.read_text()) if self.state.exists() else None)
@@ -53,7 +53,7 @@ class PhoneBot:
                         self.engine.process(demo_candle(i + j), self.review)
                         self.save()
                 else:
-                    bars = mexc_candles(self.symbol, last)
+                    bars = (mexc_candles if self.feed == "mexc" else coins_candles)(self.symbol, last)
                     now = int(time.time())
                     if not bars and (not last or now - last > 1800):
                         raise RuntimeError("No fresh closed candles")
@@ -66,15 +66,15 @@ class PhoneBot:
                         self.save()
                 self.error = None
                 self.last_poll = int(time.time())
-            except Exception:
-                self.error = "Feed or engine update failed; new paper entries paused."
+            except Exception as exc:
+                self.error = describe_feed_error(exc) + " New paper entries paused."
                 self.engine.pause(True)
                 self.save()
 
     def status(self):
         with self.lock:
             data = self.engine.status()
-            data.update(feed=self.feed, symbol=self.symbol if self.feed == "mexc" else "DEMO_USDT",
+            data.update(feed=self.feed, symbol=self.symbol if self.feed != "demo" else "DEMO_USDT",
                         error=self.error, ai_review=bool(self.review), last_poll=self.last_poll)
             return data
 
@@ -166,7 +166,9 @@ def main():
     password = os.getenv("DASHBOARD_PASSWORD") or getpass.getpass("Choose dashboard password (16+ characters): ")
     if len(password) < 16:
         raise SystemExit("Password must have at least 16 characters. Run again.")
-    bot = PhoneBot(os.getenv("MARKET_FEED", "demo").lower(), os.getenv("MEXC_SYMBOL", "BTC_USDT"),
+    feed=os.getenv("MARKET_FEED", "demo").lower()
+    symbol=os.getenv("COINS_SYMBOL" if feed=="coins" else "MEXC_SYMBOL", "BTC_USDT")
+    bot = PhoneBot(feed, symbol,
                    review=make_review())
     server = make_server(bot, password, int(os.getenv("BOT_PORT", "8080")))
     stop = threading.Event()

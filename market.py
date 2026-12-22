@@ -44,3 +44,58 @@ def demo_candle(i):
     rand=random.Random(i+911)
     return Candle(DEMO_START+i*900,o,max(o,c)+rand.uniform(.09,.55),
                   min(o,c)-rand.uniform(.09,.55),c,rand.uniform(70,170))
+
+
+def parse_coins_candles(rows, now):
+    """Coins.ph spot OHLCV uses millisecond timestamps and positional fields."""
+    if not isinstance(rows, list):
+        raise ValueError("Coins.ph returned an invalid candle response")
+    bars = []
+    for row in rows:
+        if not isinstance(row, list) or len(row)<7:
+            raise ValueError("Coins.ph candle shape invalid")
+        opened, closed = int(row[0]), int(row[6])
+        if opened%900000 or closed not in (opened+899999, opened+900000):
+            raise ValueError("Coins.ph candle timestamps not aligned to 15 minutes")
+        c=Candle(opened//1000, *(float(x) for x in row[1:6]))
+        if not c.valid():raise ValueError("Invalid Coins.ph candle")
+        if c.time+900<=now:bars.append(c)
+    bars.sort(key=lambda c:c.time)
+    if len({c.time for c in bars})!=len(bars):raise ValueError("Duplicate Coins.ph candle")
+    return bars
+
+
+def coins_candles(symbol,last=0,now=None):
+    """Read-only SPOT prices for paper futures research; no exchange account."""
+    if not re.fullmatch(r"[A-Z0-9]{2,20}_USDT",symbol):
+        raise ValueError("Expected an underscore-separated USDT spot pair")
+    now=int(time.time()) if now is None else now
+    start=last+900 if last else now-900*85
+    if start>=now:return []
+    if last and now-start>900*980:
+        raise RuntimeError("Data gap exceeds recoverable window; halt and review")
+    params={"symbol":symbol.replace("_",""),"interval":"15m","startTime":start*1000,
+            "endTime":now*1000,"limit":1000 if last else 100}
+    url="https://api.pro.coins.ph/openapi/quote/v1/klines?"+urlencode(params)
+    req=Request(url,headers={"Accept":"application/json","User-Agent":"FuturesSentinel/0.2"})
+    with urlopen(req,timeout=12) as response: data=json.load(response)
+    return [c for c in parse_coins_candles(data,now) if c.time>last]
+
+
+def describe_feed_error(exc):
+    """User-safe diagnostics: never output request headers, keys or raw exceptions."""
+    import ssl
+    from urllib.error import HTTPError, URLError
+    if isinstance(exc, HTTPError):
+        if exc.code in (401,403,451):
+            return f"HTTP {exc.code}: market-data access refused. Do not bypass access controls."
+        if exc.code==429:return "HTTP 429: provider rate limit reached."
+        return f"Market-data provider returned HTTP {exc.code}."
+    reason=exc.reason if isinstance(exc,URLError) else exc
+    if isinstance(reason,ssl.SSLCertVerificationError):
+        return "TLS certificate verification failed. Connection refused; do not disable verification."
+    if isinstance(reason,(TimeoutError,OSError)):
+        return "Market-data network connection unavailable or timed out."
+    if isinstance(exc,(ValueError,KeyError,TypeError)):
+        return "Market-data response was invalid; verify pair, format and timestamps."
+    return "Market-data feed unavailable, stale or incomplete. Check provider status."

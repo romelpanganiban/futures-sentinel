@@ -27,6 +27,9 @@ powershell -ExecutionPolicy Bypass -File .\start_windows.ps1
 ```
 Open `http://YOUR_COMPUTERS_PRIVATE_VPN_IP:8080` on your phone, login with owner and your password, and bookmark it. The computer must remain powered on, awake, connected and running the bot. If the computer is asleep/off, the phone dashboard and trading worker stop. The app does not provision a VPN, firewall or remote server for you.
 
+## Alternative: real spot-price research proxy
+The Coins.ph public spot candle connector is available via `MARKET_FEED=coins` and `COINS_SYMBOL=BTC_USDT`. It uses real spot prices in a simulated futures-style model, not actual futures market data; no credentials or real funds. See [Android setup](ANDROID.md#alternative-data-source-coinsph-spot-proxy). The connector was tested with fixtures; actual network access must be verified locally.
+
 ## Next: public MEXC paper feed, not live trading
 Philippine SEC advisory (August 2025) named MEXC among unregistered crypto platforms: https://www.sec.gov.ph/wp-content/uploads/2025/08/2025Advisory-UnregisteredCryptoPlatforms.pdf . Check current local authorization and access before using any MEXC service. Do not circumvent regional controls. The public feed code follows the documented API and is provided for permitted use; it was not connected to MEXC in the build environment.
 

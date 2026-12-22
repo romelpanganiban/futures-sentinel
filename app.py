@@ -6,18 +6,18 @@ from fastapi import FastAPI, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from engine import PaperEngine, Rules
-from market import demo_candle, DEMO_START, mexc_candles
+from market import demo_candle, DEMO_START, mexc_candles, coins_candles, describe_feed_error
 from advisor import make_review
 
 ROOT=Path(__file__).resolve().parent
 MODE=os.getenv("MARKET_FEED","demo").lower()
-if MODE not in ("demo","mexc"):raise RuntimeError("MARKET_FEED must be demo or mexc")
-SYMBOL=os.getenv("MEXC_SYMBOL","BTC_USDT")
+if MODE not in ("demo","mexc","coins"):raise RuntimeError("MARKET_FEED must be demo, mexc or coins")
+SYMBOL=os.getenv("COINS_SYMBOL" if MODE=="coins" else "MEXC_SYMBOL","BTC_USDT")
 if not re.fullmatch(r"[A-Z0-9]{2,20}_USDT",SYMBOL):raise RuntimeError("Invalid MEXC_SYMBOL")
 PASSWORD=os.getenv("DASHBOARD_PASSWORD","")
 if len(PASSWORD)<16:raise RuntimeError("Set DASHBOARD_PASSWORD to at least 16 characters.")
 RULES=Rules()
-STATE=Path(os.getenv("BOT_STATE_DIR",str(ROOT/"state")))/f"{MODE}_{SYMBOL if MODE=='mexc' else 'DEMO'}.json"
+STATE=Path(os.getenv("BOT_STATE_DIR",str(ROOT/"state")))/f"{MODE}_{SYMBOL if MODE!='demo' else 'DEMO'}.json"
 STATE.parent.mkdir(parents=True,exist_ok=True)
 REVIEW=make_review()
 LOCK=threading.RLock()
@@ -41,7 +41,7 @@ def tick(count=1):
                     engine.process(demo_candle(i+j), REVIEW);save()
             else:
                 last=engine.s["last_time"]
-                bars=mexc_candles(SYMBOL,last)
+                bars=(mexc_candles if MODE=="mexc" else coins_candles)(SYMBOL,last)
                 now=int(time.time())
                 if not bars and (not last or now-last>1800):
                     raise RuntimeError("No fresh completed candles")
@@ -54,7 +54,7 @@ def tick(count=1):
             error=None
             last_poll=int(time.time())
         except Exception as exc:
-            error=f"{type(exc).__name__}: market/engine update failed; new entries paused"
+            error=describe_feed_error(exc)+" New paper entries paused."
             engine.pause(True); save()
             # Don't return raw HTTP request errors, which may contain sensitive data.
         return error
@@ -98,7 +98,7 @@ def index():return (ROOT/"static/index.html").read_text(encoding="utf-8")
 def status():
     with LOCK:
         data=engine.status()
-        data.update(feed=MODE,symbol=SYMBOL if MODE=="mexc" else "DEMO_USDT",
+        data.update(feed=MODE,symbol=SYMBOL if MODE!="demo" else "DEMO_USDT",
                     error=error,ai_review=bool(REVIEW),last_poll=last_poll)
         return JSONResponse(data)
 

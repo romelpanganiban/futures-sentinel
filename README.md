@@ -26,7 +26,32 @@ The dashboard's **Paper accounts** panel lets you create a separate named virtua
 1. Sign in, enter an account name and starting virtual balance, then press **Create paper account**.
 2. To switch, pause entries and wait until there is no open paper position or pending order. Press **Switch** beside the account and confirm. The selected account starts paused; review the feed and press **Start paper bot** when ready.
 3. Only the selected account is evaluated. Archived accounts are not monitored; preserve exports/backups of the state folder. State and the active account persist across restart, separately for each feed/symbol/strategy and Windows/Android runner. Account switches never reset or top up an existing wallet.
-4. Risk limits remain unchanged. P&L is computed against each account's stored starting balance, not the new account's balance. An OS-level process lock rejects another running bot using the same state scope. There is no real-money integration.
+4. The original risk caps remain unchanged; account-specific target ratio and optional equity floor are configurable. P&L is computed against each account's stored starting balance, not the new account's balance. An OS-level process lock rejects another running bot using the same state scope. There is no real-money integration.
+
+## Multi-coin watchlist and account equity protection (paper-only)
+
+Opt in to watchlist mode while the old bot is stopped and has no unresolved paper position. It has a **separate** paper wallet and state scope per feed and strategy; existing single-market accounts and trade histories are retained. The initial watchlist contains BTC_USDT; use the dashboard to save one to ten unique USDT symbols.
+
+Windows (PowerShell):
+```powershell
+$env:BOT_SCANNER="1"
+$env:MARKET_FEED="coins"
+$env:BOT_STRATEGY="multi"
+powershell -ExecutionPolicy Bypass -File .\start_windows.ps1
+```
+Android (Termux):
+```sh
+cd ~/futures-sentinel
+BOT_SCANNER=1 MARKET_FEED=coins BOT_STRATEGY=multi python phone.py
+```
+
+1. Sign in and keep entries paused. In **Market watchlist**, enter symbols such as `BTC_USDT, ETH_USDT, SOL_USDT` and save. Only pairs supported by your chosen provider can be evaluated; unavailable or stale markets are shown separately and skipped. STRK, INIT and ZEC are not confirmed on Coins.ph. Do not bypass network or regional access restrictions.
+2. In **Paper accounts**, choose or create a virtual wallet. In **Paper risk protection**, select **2:1 or 3:1** gross target-to-stop distance and enter an optional absolute minimum account equity (USDT), e.g. 80 on a 100 USDT account. Blank disables the floor. The existing default ratio is 2:1; legacy wallets have the floor disabled. Settings are stored per account, not shared across wallets.
+3. Wait for a successful data check, then start the paper bot. It scans complete 5m candles in multi-timeframe mode (1h trend/15m setup/5m timing) or complete 15m candles in baseline mode. Each market has independent history and filters; one shared wallet permits at most one queued entry or position. All filters and risk gates must pass. Simultaneous candidates are ranked by highest relative volume (symbol name breaks ties), a transparent **experimental heuristic**, not a proven predictor. Only fresh contiguous bars may queue or fill a candidate; no backlog trading. An active-market failure pauses entries and cannot fabricate an exit. Healthy unrelated markets may still be scanned.
+4. The equity floor includes realized balance and the modeled P&L and exit costs of the open position. Entry budgets cannot exceed available headroom. At or below the floor the simulator cancels pending entries, closes a position using matching valid candle data and latches the account stopped across the watchlist. An adverse gap is filled at the next available open with modeled slippage and may overshoot the floor. The lock persists across restart and requires manual acknowledgement, a lower or disabled floor, and a separate Start action. It is **not a guaranteed minimum balance** or real-time exchange protection; no processing occurs while offline and data gaps may prevent an exit.
+5. Change settings or watchlist only while paused and flat. To return to the original single-market scope, stop this bot, set BOT_SCANNER=0 (or omit the inline setting on Android), then start the original feed/strategy/symbol. Do not abandon an open paper position when switching scopes.
+
+The existing per-trade risk cap (1%), daily realized loss cutoff (3%), leverage cap (2x), sizing, fee/slippage estimates, and live-order lock remain unchanged. The selected ratio is **gross price distance**, not guaranteed net-dollar payoff, and funding is not simulated. Compare 2:1 and 3:1 using separate paper accounts and out-of-sample results. Android/Windows on-device validation and actual supported pairs remain to be checked.
 
 ## Phone access on your own computer
 The simplest first test is on the computer. For phone access, connect your computer and phone to a trusted encrypted private network (for example a private device-to-device VPN) and allow only the phone's private VPN IP in your OS firewall. For the first paper-only LAN experiment, you may instead use an isolated, trusted local network, but Basic Authentication over plain HTTP is not encrypted. Do not expose port 8080 to the internet, forward the router port, or disable your firewall.
@@ -78,7 +103,7 @@ AI gets no exchange keys or wallet information. Set AI_REVIEW=off for zero model
 
 ## Paper risk assumptions
 - Starting balance: 100 simulated USDT. Maximum leverage 2x; calculated isolated margin, capped at 35% of wallet. One position at a time.
-- Planned per-trade risk: at most 1% of wallet, including estimated stop slippage and fees, subject to remaining daily budget. Stop distance: max(1.5 ATR, 0.3% of entry). Gross target 2x stop distance.
+- Planned per-trade risk: at most 1% of wallet, including estimated stop slippage and fees, subject to remaining daily budget. Stop distance: max(1.5 ATR, 0.3% of entry). Gross target 2x stop distance by default; 3x is configurable per paper account.
 - Taker-fee estimate: 0.05% each way; slippage estimate: 0.05% each fill. These are editable research assumptions, not a guarantee of account fee rates or execution.
 - Daily loss cutoff 3% of the UTC day's starting marked equity, evaluated using booked P&L/fees; no new entries once the threshold is hit. Existing stops remain active; loss can exceed target during gaps or downtime. Day boundary accounting for overnight positions is approximate.
 - Conservative assumption when stop and target are both touched within the same candle: stop first (unless the open crosses a level). Gaps can exceed planned risk. No funding, liquidation/maintenance margin, bid–ask market depth, latency, partial fills, contract rounding, or real TP/SL execution is modeled. Simulated equity can become negative under severe gaps; this is not a liquidation model.
@@ -112,4 +137,4 @@ Before adding actual live execution:
 - OpenAI: https://developers.openai.com/api/docs/guides/text
 
 ## Source layout
-`engine.py`: simulation/risk engine; `market.py`: synthetic and public data; `advisor.py`: optional AI veto; `mexc_adapter.py`: no-write preview/signing; `app.py`: worker + private authenticated API; `static/index.html`: mobile dashboard; `tests/`: automated tests. Dockerfile provided for optional later deployment (bind host port only to private interface). No repository was created or pushed.
+`engine.py`: simulation/risk engine; `scanner.py`: shared-wallet watchlist and per-symbol scans; `market.py`: synthetic and public data; `advisor.py`: optional AI veto; `mexc_adapter.py`: no-write preview/signing; `app.py`: worker + private authenticated API; `static/index.html`: mobile dashboard; `tests/`: automated tests. Dockerfile provided for optional later deployment (bind host port only to private interface).

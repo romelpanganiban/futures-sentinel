@@ -16,33 +16,35 @@ from advisor import make_review
 from activity import FeedActivity
 from multi import MultiTimeframeEngine
 from engine import PaperEngine
-from scanner import BaselineWatchlist, MultiWatchlist, poll_watchlist
+from scanner import select_engine, poll_watchlist
 from paper_accounts import PaperAccounts, AccountError, scope_path, scope_lease
-from market import DEMO_START, demo_candle, mexc_candles, coins_candles, describe_feed_error, MarketCatalog
+from market import DEMO_START, demo_candle, mexc_candles, coins_candles, describe_feed_error, MarketCatalog, hyperliquid_candles, HyperliquidReference, valid_feed_symbol
 
 ROOT = Path(__file__).resolve().parent
 
 
 class PhoneBot:
-    def __init__(self, feed="demo", symbol="BTC_USDT", state_dir=None, review=None, strategy="baseline", scanner=False):
-        if feed not in ("demo", "mexc", "coins"):
+    def __init__(self, feed="demo", symbol=None, state_dir=None, review=None, strategy="baseline", scanner=False):
+        if feed not in ("demo", "mexc", "coins", "hyperliquid"):
             raise ValueError("Unsupported feed")
-        if not re.fullmatch(r"[A-Z0-9]{2,20}_USDT", symbol):
+        symbol=symbol or ("BTC_PERP" if feed=="hyperliquid" else "BTC_USDT")
+        if not valid_feed_symbol(feed,symbol):
             raise ValueError("Invalid symbol")
-        if strategy not in ("baseline","multi") or (strategy=="multi" and feed!="coins"):
-            raise ValueError("Multi strategy is available only with Coins.ph spot-proxy paper data")
+        if strategy not in ("baseline","multi") or (strategy=="multi" and feed not in ("coins","hyperliquid")):
+            raise ValueError("Multi strategy requires Coins.ph spot proxy or Hyperliquid perpetual candles")
         self.feed, self.symbol, self.review = feed, symbol, review
         self.strategy=strategy
         self.scanner=scanner
         self.catalog=MarketCatalog(feed) if scanner else None
+        self.reference=HyperliquidReference() if feed=="hyperliquid" else None
         if scanner and feed=="demo":raise ValueError("Watchlist requires a real public data feed.")
-        engine_class=(MultiWatchlist if strategy=="multi" else BaselineWatchlist) if scanner else (MultiTimeframeEngine if strategy=="multi" else PaperEngine)
+        engine_class=select_engine(feed,strategy,scanner)
         self.seconds=engine_class.bar_seconds
         self.lock = threading.RLock()
         self.state = scope_path(state_dir or ROOT / "state" / "phone", feed, symbol, strategy, scanner)
         self.accounts = PaperAccounts(self.state, engine_class)
         self.engine = self.accounts.engine
-        self.error = "Waiting for first watchlist scan." if scanner else None
+        self.error = "Waiting for first market-data check." if scanner or feed=="hyperliquid" else None
         self.last_poll = None
         self.activity = FeedActivity(candle_minutes=self.seconds//60)
         if feed == "demo" and not self.engine.s["history"]:
@@ -67,7 +69,7 @@ class PhoneBot:
             if before!=self.accounts.active_id:
                 self.activity=FeedActivity(candle_minutes=self.seconds//60)
                 self.last_poll=None
-                if self.scanner:self.error="Account changed; waiting for new market data."
+                if self.scanner or self.reference:self.error="Account changed; waiting for new market data."
             return {"ok":True,"mode":"PAPER"}
 
     def configure(self, body, watchlist=False):
@@ -96,6 +98,7 @@ class PhoneBot:
                 last = self.engine.s["last_time"]
                 if self.scanner:
                     def fetch(symbol,last,now):
+                        if self.feed=="hyperliquid":return hyperliquid_candles(symbol,last,now=now,interval="5m" if self.strategy=="multi" else "15m")
                         if self.strategy=="multi":return coins_candles(symbol,last,now=now,interval="5m")
                         return (mexc_candles if self.feed=="mexc" else coins_candles)(symbol,last,now=now)
                     processed,self.error=poll_watchlist(self.engine,fetch,int(time.time()),self.review)
@@ -103,6 +106,7 @@ class PhoneBot:
                     if not self.error:self.last_poll=int(time.time())
                     self.activity.finish(processed,error=self.error)
                     self.catalog.refresh()
+                    if self.reference:self.reference.refresh()
                     return
                 if self.feed == "demo":
                     i = (last - DEMO_START) // 900 + 1 if last else 0
@@ -110,7 +114,9 @@ class PhoneBot:
                         processed+=int(self.engine.process(demo_candle(i + j), self.review))
                         self.save()
                 else:
-                    if self.strategy=="multi":
+                    if self.feed=="hyperliquid":
+                        bars=hyperliquid_candles(self.symbol,last,interval="5m" if self.strategy=="multi" else "15m")
+                    elif self.strategy=="multi":
                         bars=coins_candles(self.symbol,last,interval="5m")
                     else:
                         bars=(mexc_candles if self.feed=="mexc" else coins_candles)(self.symbol,last)
@@ -128,6 +134,7 @@ class PhoneBot:
                 self.error = None
                 self.last_poll = int(time.time())
                 self.activity.finish(processed)
+                if self.reference:self.reference.refresh()
             except Exception as exc:
                 self.error = describe_feed_error(exc) + " New paper entries paused."
                 self.activity.finish(processed,error=self.error)
@@ -142,6 +149,8 @@ class PhoneBot:
                         activity=self.activity.status(),server_time=int(time.time()),poll_interval=4 if self.feed=='demo' else 30)
             data.update(self.accounts.status_fields())
             if self.catalog:data["market_catalog"]=self.catalog.status()
+            if self.reference:data["perpetual_reference"]=self.reference.status(self.engine.s["watchlist"] if self.scanner else [self.symbol])
+            data["price_unit"]="USD" if self.feed=="hyperliquid" else "USDT"
             return data
 
     def control(self, action, expected=None):
@@ -319,9 +328,9 @@ def main():
     if len(password) < 16:
         raise SystemExit("Password must have at least 16 characters. Run again.")
     feed=os.getenv("MARKET_FEED", "demo").lower()
-    symbol=os.getenv("COINS_SYMBOL" if feed=="coins" else "MEXC_SYMBOL", "BTC_USDT")
+    symbol=os.getenv("HL_SYMBOL" if feed=="hyperliquid" else "COINS_SYMBOL" if feed=="coins" else "MEXC_SYMBOL", "BTC_PERP" if feed=="hyperliquid" else "BTC_USDT")
     strategy=os.getenv("BOT_STRATEGY","baseline").lower()
-    if feed not in ("demo","mexc","coins") or not re.fullmatch(r"[A-Z0-9]{2,20}_USDT",symbol) or strategy not in ("baseline","multi"):
+    if feed not in ("demo","mexc","coins","hyperliquid") or not valid_feed_symbol(feed,symbol) or strategy not in ("baseline","multi"):
         raise SystemExit("Invalid paper configuration.")
     scanner=os.getenv("BOT_SCANNER","0")=="1"
     with scope_lease(scope_path(ROOT / "state" / "phone",feed,symbol,strategy,scanner)):

@@ -9,6 +9,8 @@ from decimal import Decimal, ROUND_DOWN
 import math
 from urllib.error import HTTPError
 
+from paper_accounts import AccountError
+
 from market import valid_feed_symbol
 from mexc_smart import (Contract, MexcQuote, MexcSmartEngine, MexcSmartRunner,
                         QUOTE_INTERVAL)
@@ -117,11 +119,40 @@ class MexcPortfolioEngine(MexcSmartEngine):
             for p in self.positions.values():
                 p["exit_requested"] = "Account equity floor"
 
+    def open_positions(self):
+        return list(self.positions.values()) if self.multi else ([self.s["position"]] if self.s["position"] else [])
+
     def pause(self, paused=True):
-        if self.multi and not paused:
-            if any(p.get("exit_requested") for p in self.positions.values()):
-                raise ValueError("Wait for requested paper exits before starting.")
+        if not paused and any(p.get("exit_requested") for p in self.open_positions()):
+            raise ValueError("Wait for requested paper exits before starting.")
         super().pause(paused)
+
+    def request_close(self, targets, all_positions, now):
+        """Latch a paper-only exit request; the quote worker, not the HTTP
+        handler, determines the modeled fill. Validate the entire snapshot first.
+        """
+        if type(all_positions) is not bool or not isinstance(targets, list) or not 1<=len(targets)<=2:
+            raise ValueError("Select one or both open paper positions.")
+        selected=set()
+        for target in targets:
+            if (not isinstance(target,dict) or set(target)!={"symbol","opened"}
+                    or not valid_feed_symbol("mexc",target["symbol"])
+                    or type(target["opened"]) is not int or target["opened"]<=0):
+                raise ValueError("Invalid paper position reference.")
+            key=(target["symbol"],target["opened"])
+            if key in selected:raise ValueError("Duplicate paper position reference.")
+            selected.add(key)
+        current={(p["symbol"],p["opened"]):p for p in self.open_positions()}
+        if (not selected.issubset(current) or (all_positions and selected!=set(current))
+                or (not all_positions and len(selected)!=1)):
+            raise ValueError("Open paper positions changed. Refresh and confirm again.")
+        # Cancel any queued entry, including while a scanner review is in flight.
+        if not self.s["paused"] or self.s["pending"]:self.pause(True)
+        for key,p in current.items():
+            if key in selected and not p.get("exit_requested"):
+                p["exit_requested"]="Manual paper close"
+                self._position_event(p["symbol"],"Paper exit triggered by manual close request; awaiting a valid quote and sufficient displayed liquidity.",now)
+        return len(selected)
 
     def allowed(self, now):
         if not self.multi:
@@ -257,15 +288,30 @@ class MexcPortfolioEngine(MexcSmartEngine):
 
     def status(self):
         data=super().status()
-        ps=list(self.positions.values()) if self.multi else ([self.s["position"]] if self.s["position"] else [])
+        ps=self.open_positions()
         used=sum(p["margin"] for p in ps)
-        data["portfolio"]={"max_positions":self.s["portfolio_limit"],"positions":ps,"used_margin":used,
+        data["portfolio"]={"manual_close_enabled":True,"max_positions":self.s["portfolio_limit"],"positions":ps,"used_margin":used,
                            "available_margin_estimate":max(0,min(self.s["balance"],self.equity())-used),
                            "reserved_risk":self.reserved_risk() if self.multi else sum(p["risk"] for p in ps),
                            "margin_per_position":MARGIN_PER_POSITION if self.multi else self.r.margin_fraction,
                            "total_margin_fraction":TOTAL_MARGIN if self.multi else self.r.margin_fraction,
                            "total_risk_fraction":TOTAL_RISK if self.multi else self.r.risk_fraction}
         return data
+
+
+def request_paper_close(engine, active_id, body, now):
+    """Shared local API validation for both server entrypoints (under lock)."""
+    if not isinstance(body,dict) or set(body)!={"expected_id","positions","all_positions"}:
+        raise AccountError("Invalid paper close fields.")
+    if body["expected_id"]!=active_id:
+        raise AccountError("Active account changed. Refresh and confirm again.",409)
+    if not isinstance(engine,MexcPortfolioEngine):
+        raise AccountError("Manual paper close is available only in MEXC smart mode.",409)
+    try:
+        count=engine.request_close(body["positions"],body["all_positions"],now)
+    except ValueError as exc:
+        raise AccountError(str(exc),409) from exc
+    return {"ok":True,"mode":"PAPER","requested":count,"filled":False}
 
 
 class MexcPortfolioRunner(MexcSmartRunner):
@@ -301,7 +347,7 @@ class MexcPortfolioRunner(MexcSmartRunner):
         if not self._marks_ready(e,now):
             return "One or more paper position quotes unavailable or stale; entries paused."
         if any(p.get("exit_requested") for p in e.positions.values()):
-            return "Paper portfolio exit requested; awaiting sufficient displayed liquidity."
+            return "Paper portfolio exit requested; awaiting a valid quote and sufficient displayed liquidity."
         if not self.scan_ready(now):return self.scan_error or "Waiting for automatic perpetual candle scan."
         if e._daily_room()<=0:return "Combined paper daily loss cutoff; entries paused."
         return None

@@ -15,57 +15,129 @@ from pathlib import Path
 from advisor import make_review
 from activity import FeedActivity
 from multi import MultiTimeframeEngine
-from engine import PaperEngine, Rules
-from market import DEMO_START, demo_candle, mexc_candles, coins_candles, describe_feed_error
+from engine import PaperEngine
+from scanner import select_engine, poll_watchlist
+from smart import SmartEngine, SmartRunner, SCAN_SECONDS, MIN_VOLUME
+from paper_accounts import PaperAccounts, AccountError, scope_path, scope_lease
+from market import DEMO_START, demo_candle, mexc_candles, coins_candles, describe_feed_error, MarketCatalog, hyperliquid_candles, HyperliquidReference, valid_feed_symbol
 
 ROOT = Path(__file__).resolve().parent
 
 
 class PhoneBot:
-    def __init__(self, feed="demo", symbol="BTC_USDT", state_dir=None, review=None, strategy="baseline"):
-        if feed not in ("demo", "mexc", "coins"):
+    def __init__(self, feed="demo", symbol=None, state_dir=None, review=None, strategy="baseline", scanner=False, smart=False, min_volume=MIN_VOLUME):
+        if feed not in ("demo", "mexc", "coins", "hyperliquid"):
             raise ValueError("Unsupported feed")
-        if not re.fullmatch(r"[A-Z0-9]{2,20}_USDT", symbol):
+        symbol=symbol or ("BTC_PERP" if feed=="hyperliquid" else "BTC_USDT")
+        if not valid_feed_symbol(feed,symbol):
             raise ValueError("Invalid symbol")
-        if strategy not in ("baseline","multi") or (strategy=="multi" and feed!="coins"):
-            raise ValueError("Multi strategy is available only with Coins.ph spot-proxy paper data")
+        if strategy not in ("baseline","multi") or (strategy=="multi" and feed not in ("coins","hyperliquid")):
+            raise ValueError("Multi strategy requires Coins.ph spot proxy or Hyperliquid perpetual candles")
         self.feed, self.symbol, self.review = feed, symbol, review
         self.strategy=strategy
-        engine_class=MultiTimeframeEngine if strategy=="multi" else PaperEngine
+        self.smart=smart
+        if smart and (feed!="hyperliquid" or strategy!="multi" or not scanner):
+            raise ValueError("Smart mode requires Hyperliquid multi-timeframe scanner.")
+        self.scanner=scanner
+        self.catalog=MarketCatalog(feed) if scanner and not smart else None
+        self.reference=HyperliquidReference() if feed=="hyperliquid" and not smart else None
+        if scanner and feed=="demo":raise ValueError("Watchlist requires a real public data feed.")
+        engine_class=SmartEngine if smart else select_engine(feed,strategy,scanner)
         self.seconds=engine_class.bar_seconds
         self.lock = threading.RLock()
-        self.state = Path(state_dir or ROOT / "state" / "phone") / (
-            f"{feed}_{symbol if feed != 'demo' else 'DEMO'}" + ("_multi" if strategy=="multi" else "") + ".json"
-        )
-        self.state.parent.mkdir(parents=True, exist_ok=True)
-        self.engine = engine_class(Rules(), json.loads(self.state.read_text()) if self.state.exists() else None)
-        self.engine.pause(True)
-        self.error = None
+        self.state = scope_path(state_dir or ROOT / "state" / "phone", feed, symbol, strategy, "smart" if smart else scanner)
+        self.accounts = PaperAccounts(self.state, engine_class)
+        self.engine = self.accounts.engine
+        self.error = "Waiting for first market-data check." if scanner or feed=="hyperliquid" else None
         self.last_poll = None
         self.activity = FeedActivity(candle_minutes=self.seconds//60)
+        self.runner=SmartRunner(self.lock,lambda:self.engine,self.save,review,min_volume) if smart else None
         if feed == "demo" and not self.engine.s["history"]:
             for i in range(40):
                 self.engine.process(demo_candle(i), allow_entries=False)
         self.save()
 
     def save(self):
-        temp = self.state.with_suffix(".tmp")
-        temp.write_text(json.dumps(self.engine.s, allow_nan=False), encoding="utf-8")
-        os.replace(temp, self.state)
+        self.accounts.save()
+
+    def create_account(self, body):
+        with self.lock:
+            if set(body)!={"name","starting_balance"}:raise AccountError("Invalid account fields.")
+            return {"id":self.accounts.create(body["name"],body["starting_balance"]),"mode":"PAPER"}
+
+    def select_account(self, body):
+        with self.lock:
+            if set(body)!={"id","expected_id"}:raise AccountError("Invalid selection fields.")
+            before=self.accounts.active_id
+            self.accounts.select(body["id"],body["expected_id"])
+            self.engine=self.accounts.engine
+            if before!=self.accounts.active_id:
+                if self.runner:self.runner.reset()
+                self.activity=FeedActivity(candle_minutes=self.seconds//60)
+                self.last_poll=None
+                if self.scanner or self.reference:self.error="Account changed; waiting for new market data."
+            return {"ok":True,"mode":"PAPER"}
+
+    def configure(self, body, watchlist=False):
+        with self.lock:
+            keys={"expected_id","symbols"} if watchlist else {"expected_id","reward_risk","equity_floor","acknowledge"}
+            if set(body)!=keys:raise AccountError("Invalid settings fields.")
+            if body["expected_id"]!=self.accounts.active_id:raise AccountError("Active account changed. Refresh.",409)
+            try:
+                if watchlist:
+                    if self.smart:raise ValueError("Smart mode automatically discovers markets; no manual watchlist.")
+                    if not self.scanner:raise ValueError("Start in watchlist mode first.")
+                    self.engine.configure_watchlist(body["symbols"])
+                    self.activity=FeedActivity(candle_minutes=self.seconds//60)
+                    self.last_poll=None
+                    self.error="Watchlist changed; waiting for new market data."
+                else:
+                    self.engine.configure_risk(body["reward_risk"],body["equity_floor"],body["acknowledge"])
+            except ValueError as exc:raise AccountError(str(exc),409) from exc
+            self.save()
+            return {"ok":True,"mode":"PAPER"}
 
     def tick(self, count=1):
+        if self.runner:
+            with self.lock:
+                engine=self.engine;activity=self.activity;activity.begin()
+            try:processed,error=self.runner.scan()
+            except Exception as exc:
+                processed=0;error=describe_feed_error(exc)+" Smart scanner paused."
+                with self.lock:
+                    if self.engine is engine:self.runner.scan_error=error;self.runner._pause(engine,error,time.time())
+            with self.lock:
+                if self.engine is engine:
+                    self.error=self.runner.error()
+                    activity.finish(processed,error=error)
+                    if not error and self.runner.last_success is not None:self.last_poll=int(time.time())
+            return
         with self.lock:
             self.activity.begin()
             processed=0
             try:
                 last = self.engine.s["last_time"]
+                if self.scanner:
+                    def fetch(symbol,last,now):
+                        if self.feed=="hyperliquid":return hyperliquid_candles(symbol,last,now=now,interval="5m" if self.strategy=="multi" else "15m")
+                        if self.strategy=="multi":return coins_candles(symbol,last,now=now,interval="5m")
+                        return (mexc_candles if self.feed=="mexc" else coins_candles)(symbol,last,now=now)
+                    processed,self.error=poll_watchlist(self.engine,fetch,int(time.time()),self.review)
+                    self.save()
+                    if not self.error:self.last_poll=int(time.time())
+                    self.activity.finish(processed,error=self.error)
+                    self.catalog.refresh()
+                    if self.reference:self.reference.refresh()
+                    return
                 if self.feed == "demo":
                     i = (last - DEMO_START) // 900 + 1 if last else 0
                     for j in range(count):
                         processed+=int(self.engine.process(demo_candle(i + j), self.review))
                         self.save()
                 else:
-                    if self.strategy=="multi":
+                    if self.feed=="hyperliquid":
+                        bars=hyperliquid_candles(self.symbol,last,interval="5m" if self.strategy=="multi" else "15m")
+                    elif self.strategy=="multi":
                         bars=coins_candles(self.symbol,last,interval="5m")
                     else:
                         bars=(mexc_candles if self.feed=="mexc" else coins_candles)(self.symbol,last)
@@ -83,6 +155,7 @@ class PhoneBot:
                 self.error = None
                 self.last_poll = int(time.time())
                 self.activity.finish(processed)
+                if self.reference:self.reference.refresh()
             except Exception as exc:
                 self.error = describe_feed_error(exc) + " New paper entries paused."
                 self.activity.finish(processed,error=self.error)
@@ -92,13 +165,20 @@ class PhoneBot:
     def status(self):
         with self.lock:
             data = self.engine.status()
-            data.update(feed=self.feed, symbol=self.symbol if self.feed != "demo" else "DEMO_USDT",
+            data.update(feed=self.feed, symbol=self.engine.s["focus_symbol"] if self.scanner else self.symbol if self.feed != "demo" else "DEMO_USDT",
                         error=self.error, ai_review=bool(self.review), last_poll=self.last_poll,
-                        activity=self.activity.status(),server_time=int(time.time()),poll_interval=4 if self.feed=='demo' else 30)
+                        activity=self.activity.status(),server_time=int(time.time()),poll_interval=SCAN_SECONDS if self.smart else 4 if self.feed=='demo' else 30)
+            data.update(self.accounts.status_fields())
+            if self.runner:
+                data.update(self.runner.status());data["error"]=self.runner.error()
+            if self.catalog:data["market_catalog"]=self.catalog.status()
+            if self.reference:data["perpetual_reference"]=self.reference.status(self.engine.s["watchlist"] if self.scanner else [self.symbol])
+            data["price_unit"]="USD" if self.feed=="hyperliquid" else "USDT"
             return data
 
-    def control(self, action):
+    def control(self, action, expected=None):
         with self.lock:
+            if expected is not None and expected!=self.accounts.active_id:return 409
             if action == "live":
                 return 403
             if action == "step":
@@ -108,9 +188,10 @@ class PhoneBot:
             elif action == "pause":
                 self.engine.pause(True)
             elif action == "resume":
-                if self.error:
+                if (self.runner.error() if self.runner else self.error) or self.engine.s["account_halted"]:
                     return 409
-                self.engine.pause(False)
+                try:self.engine.pause(False)
+                except ValueError:return 409
             else:
                 return 404
             self.save()
@@ -235,6 +316,22 @@ def make_server(bot, password, port=8080):
             if self.headers.get("X-Bot-Action") != "1":
                 self.respond(403, {"error": "Action header required"})
                 return
+            if self.path in ("/api/paper/accounts","/api/paper/select","/api/paper/risk","/api/paper/watchlist"):
+                try:
+                    length=int(self.headers.get("Content-Length","0"))
+                    if not 0<length<=8192 or self.headers.get("Transfer-Encoding") or self.headers.get("Content-Type","").split(";")[0].strip()!="application/json":
+                        raise ValueError("Invalid JSON request")
+                    body=json.loads(self.rfile.read(length))
+                    if type(body) is not dict:raise ValueError("Invalid JSON object")
+                    if self.path.endswith("accounts"):result=bot.create_account(body)
+                    elif self.path.endswith("select"):result=bot.select_account(body)
+                    else:result=bot.configure(body,watchlist=self.path.endswith("watchlist"))
+                    self.respond(200,result)
+                except AccountError as exc:
+                    self.respond(exc.status,{"error":str(exc)})
+                except (ValueError,UnicodeError):
+                    self.respond(400,{"error":"Invalid account request"})
+                return
             # No request bodies are required or accepted by these local controls.
             if self.headers.get("Content-Length", "0") != "0" or self.headers.get("Transfer-Encoding"):
                 self.respond(400, {"error": "No body expected"})
@@ -242,7 +339,7 @@ def make_server(bot, password, port=8080):
             if not self.path.startswith("/api/control/"):
                 self.respond(404, {"error": "Not found"})
                 return
-            code = bot.control(self.path.removeprefix("/api/control/"))
+            code = bot.control(self.path.removeprefix("/api/control/"), self.headers.get("X-Paper-Account"))
             self.respond(code, {"ok": code == 200, "mode": "PAPER"})
 
     # Never expose phone mode on a LAN or public network.
@@ -254,31 +351,45 @@ def main():
     if len(password) < 16:
         raise SystemExit("Password must have at least 16 characters. Run again.")
     feed=os.getenv("MARKET_FEED", "demo").lower()
-    symbol=os.getenv("COINS_SYMBOL" if feed=="coins" else "MEXC_SYMBOL", "BTC_USDT")
-    bot = PhoneBot(feed, symbol,
-                   review=make_review(),strategy=os.getenv("BOT_STRATEGY","baseline").lower())
-    server = make_server(bot, password, int(os.getenv("BOT_PORT", "8080")))
-    stop = threading.Event()
+    symbol=os.getenv("HL_SYMBOL" if feed=="hyperliquid" else "COINS_SYMBOL" if feed=="coins" else "MEXC_SYMBOL", "BTC_PERP" if feed=="hyperliquid" else "BTC_USDT")
+    strategy=os.getenv("BOT_STRATEGY","baseline").lower()
+    if feed not in ("demo","mexc","coins","hyperliquid") or not valid_feed_symbol(feed,symbol) or strategy not in ("baseline","multi"):
+        raise SystemExit("Invalid paper configuration.")
+    scanner=os.getenv("BOT_SCANNER","0")=="1"
+    smart=os.getenv("BOT_SMART","0")=="1"
+    if smart and (feed!="hyperliquid" or strategy!="multi" or not scanner):
+        raise SystemExit("BOT_SMART=1 requires BOT_SCANNER=1 MARKET_FEED=hyperliquid BOT_STRATEGY=multi")
+    if smart:
+        try:import websocket
+        except ImportError:raise SystemExit("Install websocket-client: python -m pip install websocket-client")
+    min_volume=float(os.getenv("BOT_SMART_MIN_VOLUME",str(MIN_VOLUME)))
+    with scope_lease(scope_path(ROOT / "state" / "phone",feed,symbol,strategy,"smart" if smart else scanner)):
+        bot = PhoneBot(feed, symbol,
+                       review=make_review(),strategy=strategy,scanner=scanner,smart=smart,min_volume=min_volume)
+        server = make_server(bot, password, int(os.getenv("BOT_PORT", "8080")))
+        stop = threading.Event()
 
-    def worker():
-        while not stop.is_set():
-            bot.tick()
-            stop.wait(4 if bot.feed == "demo" else 30)
+        def worker():
+            while not stop.is_set():
+                bot.tick()
+                stop.wait(SCAN_SECONDS if bot.smart else 4 if bot.feed == "demo" else 30)
 
-    thread = threading.Thread(target=worker, daemon=True)
-    thread.start()
-    print("Futures Sentinel · PAPER ONLY", flush=True)
-    print(f"Open http://127.0.0.1:{server.server_port} in Chrome on this phone.", flush=True)
-    print("Username: owner | password: the one you chose. Keep Termux running. Ctrl+C to stop.", flush=True)
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        print("\nStopping paper bot.")
-    finally:
-        stop.set()
-        server.server_close()
-        thread.join(timeout=15)
-
+        thread = threading.Thread(target=worker, daemon=True)
+        thread.start()
+        quote_thread=threading.Thread(target=bot.runner.quote_loop,args=(stop,),daemon=True) if bot.runner else None
+        if quote_thread:quote_thread.start()
+        print("Futures Sentinel · PAPER ONLY", flush=True)
+        print(f"Open http://127.0.0.1:{server.server_port} in Chrome on this phone.", flush=True)
+        print("Username: owner | password: the one you chose. Keep Termux running. Ctrl+C to stop.", flush=True)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            print("\nStopping paper bot.")
+        finally:
+            stop.set()
+            server.server_close()
+            thread.join()
+            if quote_thread:quote_thread.join()
 
 if __name__ == "__main__":
     main()

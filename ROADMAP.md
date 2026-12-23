@@ -2,7 +2,7 @@
 
 **Purpose:** A personal, self-hosted AI-assisted trading research bot. Develop and validate it with paper trading first. Real execution remains intentionally locked until all readiness gates are met.
 
-**Last updated:** 2026-12-22  
+**Last updated:** 2026-12-23  
 **Current release:** v0.1 (paper-only)  
 **Source of truth:** This is a planning document, not a statement of proven trading performance. Implementation status reflects the repository and documentation; successful real-market operation and profitability still require independent testing.
 
@@ -12,12 +12,16 @@
 | --- | --- | --- |
 | Automatic market analysis | Implemented (paper) | EMA, RSI, ATR, volume, entry filters, feed checks and candle decision logs. |
 | Paper trading | Implemented | Simulated USDT wallet, fees/slippage assumptions, position sizing, stops and targets; no real orders. |
-| Configurable paper starting balance and saved accounts | Planned | Default 100 virtual USDT; user-defined amount and presets (100, 500, 1,000, 5,000 USDT). Create separate test accounts without resetting existing history. |
-| Multi-timeframe strategy | Experimental (Coins.ph only) | 1h trend, 15m setup, 5m timing. Separate state from the baseline strategy. Spot data is only a futures-style research proxy. |
+| Configurable paper starting balance and saved accounts | Implementation ready for owner testing | Default 100 virtual USDT; user-defined amount and presets (100, 500, 1,000, 5,000 USDT). Create separate test accounts without resetting existing history. |
+| Multi-timeframe strategy | Experimental (Coins.ph and Hyperliquid) | 1h trend, 15m setup, 5m timing on independent complete candles. Hyperliquid mode uses perpetual trade prices; Coins.ph is a separate spot research proxy. |
 | AI trade reviewer | Optional (off by default) | Numeric-feature veto only; cannot place orders, set size or override risk. No proof of improved returns. |
 | Windows login | Improvement needed | Windows uses browser Basic authentication; Android has a dedicated session-based login page. Repeated Windows 401s have been reported; exact cause is unconfirmed. |
-| STRK/USDT and additional market feeds | Planned / partial | Single-symbol STRK baseline via the existing MEXC connector is conditional on permitted public-data access and successful feed validation. Multi-timeframe STRK requires a supported data source. |
-| Multiple-coin scanner | Planned | Configurable watchlist, independent symbol data and strategy state, bounded aggregate paper exposure. |
+| Perpetual futures feed (STRK, INIT, ZEC) | Implemented for paper testing | Hyperliquid metadata confirmed on owner phone; 5m/15m perpetual trade candles, separate virtual USDC wallet and no spot fallback. Actual candle connectivity and device validation pending. MEXC baseline remains separate and conditional on permitted access. |
+| Mark / funding reference | Implemented for paper testing | Timestamped public mark, oracle and hourly funding rate readouts; funding cash flows, mark-triggered protection and liquidation modeling remain pending. |
+| Multiple-coin scanner | Implemented for paper testing | Opt-in shared wallet, 1–10 user-configured markets, independent closed-candle histories, rank simultaneous passing signals by relative volume, one position/queued entry. Sequential LONG/SHORT handoff, provider dropdown, compact overview and single read-only detail selector. Device/feed validation pending. |
+| Configurable reward:risk | Implemented for paper testing | 2:1 or 3:1 gross target distance, persisted per account; compare net outcomes after modeled fees/slippage. |
+| Account equity protection | Implemented for paper testing | Optional absolute equity floor (e.g. 80 USDT on 100), close simulated exposure on valid candles, cancel candidates and persist halt until manual review. Gap/availability limitations apply. |
+| Additional risk protections | Planned | Consecutive-loss cutoff, trailing equity floor, configurable daily limits within existing safety bounds. |
 | News and sentiment analysis | Planned | Timestamped, attributed, deduplicated sources; uncertain data must not override risk controls. |
 | Telegram notifications | Planned | Optional alerts/reports; keep trading decisions local and secrets private. |
 | Read-only exchange account integration | Pending | Authenticated balance, positions and order reconciliation; no order or withdrawal permission. |
@@ -42,9 +46,14 @@
 
 ### Phase 2 — Expand paper analysis and watchlist
 
-- [ ] Generalize the multi-timeframe strategy to a suitable market data provider; retain complete 5m candles, 15m setup/ATR, and 1h trend confirmation.
-- [ ] Add a configurable multi-coin scanner (initial research watchlist: BTC/USDT and STRK/USDT where data is available). Preserve individual symbol state and display entry filters and HOLD reasons.
-- [ ] Add portfolio-wide paper limits, correlation/exposure considerations and safeguards against duplicate or excessive simultaneous entries.
+- [x] Generalize the multi-timeframe strategy to the Hyperliquid public perpetual feed; retain complete 5m candles, 15m setup/ATR and 1h trend confirmation. Preserve separate feed/strategy state and prohibit spot fallback.
+- [ ] Validate actual Hyperliquid 5m/15m candles for STRK, INIT, ZEC on Android/Windows; verify observed mark/funding reference timestamps and provider data continuity.
+- [ ] Implement historical funding cash-flow accounting with settled rates and appropriate oracle notional, mark-price stop/liquidation model and venue-specific fee assumptions; do not infer exact funding from current snapshots.
+- [x] Implement opt-in 1–10 market watchlist and independent analysis on supported data, with scan status, filter counts and HOLD/error reasons. Initial list is BTC/USDT; owner selects additional supported pairs. Device validation remains open.
+- [x] Implement one pending candidate or position per active watchlist account, shared risk budget, account-specific gross target ratio (2:1/3:1) and optional absolute equity floor with persistent stop and explicit manual review.
+- [x] Add provider-derived coin selection (one to ten), remove controls, compact market overview, and one read-only detailed market view. Re-evaluate qualifying alternative markets after a trade closes; use the same paper wallet and never open overlapping positions.
+- [ ] Validate watchlist, ratio change, capital floor halt, account switching, restart, gaps and partial provider failures on both owner devices; compare 2:1 and 3:1 separately using net P&L and drawdown after costs.
+- [ ] Research additional correlation/exposure limits, consecutive-loss cutoff and trailing equity protection. The existing 1% per-trade, 3% daily realized loss, and 2x leverage caps remain fixed.
 - [ ] Improve research simulation: funding, maintenance margin/liquidation assumptions, contract size and tick rounding, realistic spreads/slippage, order latency, partial fills, candle completion, gaps and restart behavior.
 - [ ] Add historical and forward paper reports, separated by strategy, symbol and data source. Track fees, funding, number of trades, win rate, net P&L, profit factor, expectancy and maximum drawdown.
 - [ ] Evaluate an initial sample of at least 50–100 completed out-of-sample paper trades across market conditions; extend testing when the sample is inconclusive. Win rate alone is not a readiness gate.
@@ -93,8 +102,40 @@ Live order submission is a separate future decision. Do not remove the current l
 5. Keep confidential data and credentials out of the public repository. Do not introduce real-order submission or withdrawal functionality while live trading is locked.
 6. Avoid claims of guaranteed profit, automated passive income, or unverified accuracy. Treat the bot as a research and risk-management tool.
 
+## Paper-account implementation checkpoint
+
+The custom-balance/account feature is implemented in this change and passed 36 automated tests in the development environment, including new migration, account-switching, risk, API authorization, restart and process-lock tests. Windows/Android device-level dashboard testing and owner review remain required; do not mark the broader Phase 1 complete until validated. The old Windows Basic-auth behavior is unchanged by this feature.
+
+## Watchlist and equity protection checkpoint
+
+The shared-wallet scanner, dashboard watchlist editor, 2:1/3:1 setting and optional minimum-equity stop are implemented for paper-only owner testing. Follow-up: the provider-based add/remove dropdown and single read-only market-detail selector are implemented, and the scanner prefers other fresh qualifying markets after a close using the same funds. The development suite passed 53 Python automated tests (including sequential LONG-to-SHORT wallet handoff, stale-signal rejection and listing discovery/failure), dashboard JavaScript syntax validation and a dependency-free UI event harness. Actual device/browser rendering remains to be tested. Follow-up: the separate Hyperliquid perpetual connector, initial STRK/INIT/ZEC watchlist, USDC labeling, mark/oracle/funding readout and no-fallback behavior passed 60 Python fixture tests and dashboard syntax/event tests; the owner metadata check succeeded but live candles remain unverified. Accounts remain isolated by feed and strategy, and the scanner uses a new scope instead of replacing old histories. Signals require the original closed-candle filters; relative volume ranking is an experimental heuristic. The account equity stop is evaluated from valid candle data, not a live exchange order or guaranteed balance; gaps and outages can exceed the limit. No additional data provider or live trading was added.
+
 ## Immediate next task
 
-Fix the Windows login experience (Phase 1), verify it with tests, then validate the chosen STRK paper market-data feed. Continue collecting paper evidence before evaluating any actual exchange execution.
+Test the Paper accounts panel on the owner's Windows PC and Android device. Fix the Windows login experience (Phase 1), verify it with tests, then validate the chosen STRK paper market-data feed. Continue collecting paper evidence before evaluating any actual exchange execution.
 
 See [README.md](README.md) for startup commands, current risk assumptions, existing tests and detailed live-readiness limitations, and [ANDROID.md](ANDROID.md) for Android setup.
+
+## Smart scanner / live quote paper execution
+
+- [x] Opt-in automatic discovery of supported Hyperliquid native perpetuals;
+  configurable 24h turnover filter, fair rate-budgeted batches, current candle
+  coverage counters and one selected market detail view.
+- [x] Independent public best bid/ask WebSocket for queued or held market.
+  Closed-candle strategy retained; simulated entry on fresh quote with gap,
+  spread, sizing and account risk gates; stops, targets and equity floor
+  evaluated as fresh quotes arrive. Shared wallet, single position, sequential
+  selection and persisted consumed setups. No real order path.
+- [x] Retain older watchlist wallets unchanged; dedicated smart account scope,
+  same configurable 2:1/3:1 reward:risk and absolute equity protection. Network
+  and quote freshness gates; reconnect and manual resume after failures.
+- [ ] Owner device smoke test: install websocket-client on Termux, verify
+  metadata coverage and BBO access, actual network latency, startup warm-up,
+  interrupted service and account persistence. Verify mobile visual layout.
+- [ ] Improve broad-market coverage and efficiency via candle streaming or
+  incremental aggregation, validated against REST closed candles. Current
+  scanner's rotating batches may miss opportunities; no claim of higher
+  win rate or validated profitability.
+- [ ] Model depth-aware exits, venue fees/funding, contract rounding,
+  liquidation and offline gap behavior; compare out-of-sample paper results
+  after costs. Real execution remains locked.

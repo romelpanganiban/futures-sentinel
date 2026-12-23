@@ -18,6 +18,10 @@ This is a phone-local paper simulator and browser dashboard, not a native APK. I
 
 Android may stop background processes, especially with the screen locked, low memory or battery optimizations. No guarantee of continuous execution. Do not rely on this phone-hosted research prototype to protect real positions. No keys, account integration, withdrawals, or live trading are needed for this version; native live execution remains locked. The browser server binds only to loopback and is not available to other network devices.
 
+## Custom paper accounts
+
+Use the **Paper accounts** panel to create a named virtual account with your preferred starting balance (the default is still 100 USDT). Pause entries, wait until no position or pending order is open, then switch to the new account. Your previous history is retained separately. Switching starts paused, and only the currently selected account is evaluated. No real deposit or exchange key is needed. See [Paper accounts](README.md#paper-accounts-and-custom-starting-balances).
+
 ## Test
 ```sh
 python -m unittest discover -s tests -p 'test_phone.py' -v
@@ -60,3 +64,76 @@ To return to the original baseline, stop the bot and launch:
 BOT_STRATEGY=baseline MARKET_FEED=coins COINS_SYMBOL=BTC_USDT python phone.py
 ```
 Each strategy retains its own balance, trade history and analysis logs. No original wallet reset. Restart clears pending entries as before. Network/data checks are still about every 30 seconds and AI review stays off unless enabled explicitly. Do not connect funds.
+
+
+## Multi-coin scanner and equity stop
+
+Stop the original bot with Ctrl+C after pausing and ensuring no paper position/pending order remains. Update to the branch containing this feature, then run:
+```sh
+cd ~/futures-sentinel
+BOT_SCANNER=1 MARKET_FEED=coins BOT_STRATEGY=multi python phone.py
+```
+The scanner opens a separate paper account scope; prior single-market histories are not deleted. Login at http://127.0.0.1:8080. In **Market watchlist**, select a coin in **Add a market**, tap **Add coin**, repeat up to ten, remove any unwanted choices with ×, and press **Save watchlist**. No typing required. The list reads the selected provider’s active USDT markets; when listing discovery fails, the last retrieved list or unverified starter suggestions are labeled. Choose the paper account. In **Paper risk protection**, select 2:1 or 3:1 reward-to-risk and enter a minimum equity such as 80 USDT for a 100 USDT account. Save while paused/flat. Wait for a successful scan and press Start paper bot.
+
+The scanner evaluates eligible markets with independent histories but only one shared account and at most one queued entry or open simulated position. If other coins meet the conditions during the open trade, they wait. Once the position closes, fresh still-qualifying signals can queue the next trade from the same funds, preferring a different qualifying coin, then ranking by relative volume. Expired signals and historical backlogs cannot trigger entries. Use **View market details** to see one coin’s RSI, EMA, ATR and filters, or Auto to follow the actual trading focus. The view selection never changes the active position or wallet. Failed/unsupported symbols are labeled and skipped; an active-market failure pauses entries. Coins.ph spot data is not MEXC futures data; STRK, INIT and ZEC support is unverified. No new data provider was added.
+
+An equity-floor breach on valid completed-candle data closes the simulated position, clears pending entries and locks entries across all symbols, including after restart. To resume, review the loss, explicitly acknowledge the halt and lower or disable the floor, save, then press Start separately. Fees/gaps/missing data or device downtime can lead to larger losses; the floor is not a guaranteed balance. Fixed risk and daily caps are retained. The bot does not trade real funds.
+
+To return to your prior single-symbol state stop the scanner when flat and launch the old command without BOT_SCANNER=1. Do not delete state files. See [README](README.md#multi-coin-watchlist-and-account-equity-protection-paper-only) for the full behavior.
+
+
+## Hyperliquid perpetual futures data (no spot fallback)
+
+The phone metadata check confirmed STRK, INIT and ZEC in Hyperliquid's perpetual catalog. Update this feature branch, then run the bot with the old account paused/flat and stopped:
+```sh
+cd ~/futures-sentinel
+git pull --ff-only
+BOT_SCANNER=1 MARKET_FEED=hyperliquid BOT_STRATEGY=multi python phone.py
+```
+
+Optional direct completed-candle test before launching the worker:
+```sh
+python -c "from market import hyperliquid_candles; print({s:len(hyperliquid_candles(s,interval='5m')) for s in ('STRK_PERP','INIT_PERP','ZEC_PERP')})"
+```
+A positive count for each symbol confirms actual retrieval; a missing or invalid candle must not be traded. Login at http://127.0.0.1:8080. It starts with STRK, INIT and ZEC perpetuals in the watchlist; use Add a market to change the list. The standalone Hyperliquid paper wallet starts at 100 virtual USDC; your former Coins.ph USDT account is preserved. Set the desired balance, 2:1/3:1 ratio and equity floor again in the new account. Start only after valid data checks. It still uses one shared wallet and only one position at a time.
+
+Market data is real perpetual trade-price candles, not MEXC prices or spot fallback. Current mark, oracle and hourly funding are displayed with timestamps when available, for reference only: funding payments are not yet charged and stops are not mark-triggered. Actual funding-event accounting, liquidation, real fees and venue-specific execution remain to be modeled. Read-only queries only, no key/wallet, no real orders. Use public data only where permitted. See [README](README.md#hyperliquid-perpetual-futures-paper-data-android-and-windows).
+
+## Smart scanner (automatic perpetual discovery + independent live exits)
+
+Use this optional mode instead of manually adding up to 10 coins. First pause
+the previous paper bot, wait until flat, and stop it with Ctrl+C. Update the
+branch and install the one additional WebSocket dependency:
+
+```bash
+cd ~/futures-sentinel
+git pull --ff-only
+python -m pip install websocket-client
+BOT_SCANNER=1 BOT_SMART=1 MARKET_FEED=hyperliquid BOT_STRATEGY=multi python phone.py
+```
+
+Open http://127.0.0.1:8080, username `owner`, with the dashboard password you
+choose (16+ characters). Keep Termux running and internet connected. Smart mode
+uses a new isolated paper wallet starting at 100 virtual USDC; existing
+watchlist accounts are unchanged. Set the desired 2:1/3:1 ratio and minimum
+equity (e.g. 80 for a 100 virtual account) again. Wait for both a successful
+candle scan and a connected quote stream, then explicitly Start paper bot.
+
+The scanner discovers the supported native perpetual catalog and screens by
+24h turnover of at least 250,000 USD; to include every supported active perp
+with valid volume metadata, optionally set `BOT_SMART_MIN_VOLUME=0` in the launch
+command. Markets are analyzed in bounded rotating batches, not all at once.
+Initial history loading may take several minutes or longer; watch the
+discovered / eligible / checked / warmed / current coverage counters. Current
+market analysis is based on closed 5m, 15m and 1h candles. One pending candidate
+or open trade shares one paper balance. A separate BBO WebSocket evaluates
+entries/exits, net estimated P&L and equity floor on fresh quotes, not on the
+next candle. It monitors only the queued or held symbol; the scanner uses
+bounded public REST requests for candles. Internet stalls or Android
+background restrictions can delay or miss events; reconnect uses the next
+current quote, not fabricated historical fills. Stale data pauses new entries.
+No real money or exchange account is connected.
+
+To return to the old custom watchlist, first pause and wait until flat, then
+Ctrl+C and launch the earlier command without `BOT_SMART=1`. The prior wallet
+and history remain available. No need to delete any state files.

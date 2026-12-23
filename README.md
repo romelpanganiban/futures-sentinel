@@ -19,6 +19,40 @@ For direct phone operation without a PC or Codespaces, see [Android setup](ANDRO
 5. Press **Start paper bot**. Demo mode uses generated synthetic candles (not market prices); the displayed balance is virtual. Advance demo 30 bars to speed up simulation. Pause entries keeps existing simulated protective stops active. The bot automatically starts paused on restart. Ctrl+C terminates it; no protective processing happens while it is offline.
 6. To start again, repeat step 3. State is stored locally in `state/`, separately by source and symbol. Never run two instances against the same state.
 
+## Paper accounts and custom starting balances
+
+The dashboard's **Paper accounts** panel lets you create a separate named virtual account with a custom starting balance (for example, 100, 500, 1,000, or 5,000 USDT), and compare its equity, net P&L, closed trades and drawdown with other accounts for the same market/feed/strategy. The amount is virtual only, not a deposit. The original account still starts at 100 USDT and retains its previous history.
+
+1. Sign in, enter an account name and starting virtual balance, then press **Create paper account**.
+2. To switch, pause entries and wait until there is no open paper position or pending order. Press **Switch** beside the account and confirm. The selected account starts paused; review the feed and press **Start paper bot** when ready.
+3. Only the selected account is evaluated. Archived accounts are not monitored; preserve exports/backups of the state folder. State and the active account persist across restart, separately for each feed/symbol/strategy and Windows/Android runner. Account switches never reset or top up an existing wallet.
+4. The original risk caps remain unchanged; account-specific target ratio and optional equity floor are configurable. P&L is computed against each account's stored starting balance, not the new account's balance. An OS-level process lock rejects another running bot using the same state scope. There is no real-money integration.
+
+## Multi-coin watchlist and account equity protection (paper-only)
+
+Opt in to watchlist mode while the old bot is stopped and has no unresolved paper position. It has a **separate** paper wallet and state scope per feed and strategy; existing single-market accounts and trade histories are retained. The initial watchlist contains BTC_USDT for Coins.ph/MEXC, and STRK_PERP, INIT_PERP, ZEC_PERP for Hyperliquid; use the dashboard to save one to ten unique USDT symbols.
+
+Windows (PowerShell):
+```powershell
+$env:BOT_SCANNER="1"
+$env:MARKET_FEED="coins"
+$env:BOT_STRATEGY="multi"
+powershell -ExecutionPolicy Bypass -File .\start_windows.ps1
+```
+Android (Termux):
+```sh
+cd ~/futures-sentinel
+BOT_SCANNER=1 MARKET_FEED=coins BOT_STRATEGY=multi python phone.py
+```
+
+1. Sign in and keep entries paused. In **Market watchlist**, choose a coin from the **Add a market** dropdown, tap **Add coin**, repeat up to ten, remove unwanted selections with ×, then tap **Save watchlist**. The dropdown reads the active market listing from the selected provider (Coins.ph exchange information, MEXC perpetual contract details, or Hyperliquid perpetual metadata), refreshed at most every five minutes; if discovery fails, last retrieved choices or unverified starter suggestions are labeled. Listing availability does not guarantee candle availability. Existing unlisted selections are retained and can be removed. Unsupported or stale markets are shown separately and skipped. STRK, INIT and ZEC are not confirmed on Coins.ph. Do not bypass network or regional access restrictions.
+2. In **Paper accounts**, choose or create a virtual wallet. In **Paper risk protection**, select **2:1 or 3:1** gross target-to-stop distance and enter an optional absolute minimum account equity (USDT), e.g. 80 on a 100-unit paper account (USDT or USDC according to mode). Blank disables the floor. The existing default ratio is 2:1; legacy wallets have the floor disabled. Settings are stored per account, not shared across wallets.
+3. Wait for a successful data check, then start the paper bot. It scans complete 5m candles in multi-timeframe mode (1h trend/15m setup/5m timing) or complete 15m candles in baseline mode. Each market has independent history and filters; one shared wallet permits at most one queued entry or position. All filters and risk gates must pass. Simultaneous candidates are ranked by highest relative volume (symbol name breaks ties), a transparent **experimental heuristic**, not a proven predictor. While a position or candidate is active, other markets keep being evaluated but cannot open positions. After the active position closes, the bot rechecks fresh signals and prefers another qualifying market over immediate re-entry on the just-closed coin. The next entry uses the same wallet and next valid candle, regardless of LONG or SHORT. Expired signals are never queued from backlog. The **View market details** dropdown shows only one selected coin’s indicators/filters at a time (or Auto follows the bot’s actual focus) and never changes the trading focus. An active-market failure pauses entries and cannot fabricate an exit. Healthy unrelated markets may still be scanned.
+4. The equity floor includes realized balance and the modeled P&L and exit costs of the open position. Entry budgets cannot exceed available headroom. At or below the floor the simulator cancels pending entries, closes a position using matching valid candle data and latches the account stopped across the watchlist. An adverse gap is filled at the next available open with modeled slippage and may overshoot the floor. The lock persists across restart and requires manual acknowledgement, a lower or disabled floor, and a separate Start action. It is **not a guaranteed minimum balance** or real-time exchange protection; no processing occurs while offline and data gaps may prevent an exit.
+5. Change settings or watchlist only while paused and flat. To return to the original single-market scope, stop this bot, set BOT_SCANNER=0 (or omit the inline setting on Android), then start the original feed/strategy/symbol. Do not abandon an open paper position when switching scopes.
+
+The existing per-trade risk cap (1%), daily realized loss cutoff (3%), leverage cap (2x), sizing, fee/slippage estimates, and live-order lock remain unchanged. The selected ratio is **gross price distance**, not guaranteed net-dollar payoff, and funding is not simulated. Compare 2:1 and 3:1 using separate paper accounts and out-of-sample results. Android/Windows on-device validation and actual supported pairs remain to be checked.
+
 ## Phone access on your own computer
 The simplest first test is on the computer. For phone access, connect your computer and phone to a trusted encrypted private network (for example a private device-to-device VPN) and allow only the phone's private VPN IP in your OS firewall. For the first paper-only LAN experiment, you may instead use an isolated, trusted local network, but Basic Authentication over plain HTTP is not encrypted. Do not expose port 8080 to the internet, forward the router port, or disable your firewall.
 
@@ -30,8 +64,30 @@ powershell -ExecutionPolicy Bypass -File .\start_windows.ps1
 ```
 Open `http://YOUR_COMPUTERS_PRIVATE_VPN_IP:8080` on your phone, login with owner and your password, and bookmark it. The computer must remain powered on, awake, connected and running the bot. If the computer is asleep/off, the phone dashboard and trading worker stop. The app does not provision a VPN, firewall or remote server for you.
 
+## Hyperliquid perpetual futures paper data (Android and Windows)
+
+Use this opt-in independent futures market-data source for paper research instead of spot proxy prices. Your phone's public metadata check returned STRK, INIT and ZEC; actual candle retrieval and device operation still require verification. No exchange account, connected wallet, API key, private signing or order submission is used. Public information endpoints only; do not bypass local restrictions or assume provider authorization for real trading.
+
+Stop the previous bot after pausing and waiting until flat. On Android:
+```sh
+cd ~/futures-sentinel
+BOT_SCANNER=1 MARKET_FEED=hyperliquid BOT_STRATEGY=multi python phone.py
+```
+On Windows PowerShell:
+```powershell
+$env:BOT_SCANNER="1"
+$env:MARKET_FEED="hyperliquid"
+$env:BOT_STRATEGY="multi"
+powershell -ExecutionPolicy Bypass -File .\start_windows.ps1
+```
+The starting dropdown watchlist is STRK_PERP, INIT_PERP, ZEC_PERP. Add/remove supported perpetual markets using the dropdown (case-sensitive provider tickers, e.g. BTC_PERP or kPEPE_PERP). Completed 5m perpetual trade candles feed the 1h/15m/5m strategy; baseline mode reads 15m perpetual trade candles. For a single market use `MARKET_FEED=hyperliquid HL_SYMBOL=STRK_PERP BOT_STRATEGY=multi` without scanner mode. Each feed/strategy/scope has an independent paper account; Hyperliquid uses USD-style contract prices and a **virtual USDC** wallet. Original Coins.ph/MEXC USDT state is preserved. The new wallet starts at 100 virtual USDC, ratio 2:1 and equity floor disabled; set a custom amount, ratio and optional floor while paused/flat.
+
+No spot fallback: failed/stale markets are skipped and active-market data failure pauses entries. Watchlist shares one wallet and one position. The public perpetual metadata list supplies the dropdown; the optional current mark/oracle/funding reference snapshot refreshes at most every 60 seconds, is timestamped, and is hidden when stale or failed. Funding rate is displayed per hour, **not accrued in paper P&L**. The simulated strategy, exits and account equity floor still use completed trade-price candles and existing fee/slippage assumptions (not venue-specific fee schedules). Historical funding-event accounting, mark-triggered exits/liquidation and contract rounding remain unimplemented. Never rely on the simulator to protect a real position.
+
+Official docs: [perpetual metadata and asset contexts](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint/perpetuals), [candle snapshots](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint), [contract specification](https://hyperliquid.gitbook.io/hyperliquid-docs/trading/contract-specifications), [funding](https://hyperliquid.gitbook.io/hyperliquid-docs/trading/funding). Tests use fixtures, not exchange accounts.
+
 ## Experimental multi-timeframe paper strategy
-Set `BOT_STRATEGY=multi MARKET_FEED=coins COINS_SYMBOL=BTC_USDT` in the environment before running the bot. The separate virtual account uses complete 5m spot candles to derive 1h trend and 15m setup, with 5m price/RSI timing and 15m ATR risk. Baseline remains default, and its wallet is separate. See [Android setup](ANDROID.md#optional-multi-timeframe-strategy-experimental-paper-only). No live orders or validated performance.
+Set `BOT_STRATEGY=multi MARKET_FEED=coins COINS_SYMBOL=BTC_USDT` for spot-proxy research or use the Hyperliquid perpetual data mode above. The separate virtual account uses complete 5m candles from the selected feed to derive 1h trend and 15m setup, with 5m price/RSI timing and 15m ATR risk. Baseline remains default, and its wallet is separate. See [Android setup](ANDROID.md#optional-multi-timeframe-strategy-experimental-paper-only). No live orders or validated performance.
 
 ## Market scan logs
 The dashboard shows feed checks (actual local time), completed candle analyses (UTC), the current technical indicators, individual long/short entry filters, reasons for HOLD or other gates, and pending candidates. Poll logs are session-only; candle analysis logs are retained locally. The update adds observability without changing the baseline trading rules or resetting existing paper state.
@@ -69,7 +125,7 @@ AI gets no exchange keys or wallet information. Set AI_REVIEW=off for zero model
 
 ## Paper risk assumptions
 - Starting balance: 100 simulated USDT. Maximum leverage 2x; calculated isolated margin, capped at 35% of wallet. One position at a time.
-- Planned per-trade risk: at most 1% of wallet, including estimated stop slippage and fees, subject to remaining daily budget. Stop distance: max(1.5 ATR, 0.3% of entry). Gross target 2x stop distance.
+- Planned per-trade risk: at most 1% of wallet, including estimated stop slippage and fees, subject to remaining daily budget. Stop distance: max(1.5 ATR, 0.3% of entry). Gross target 2x stop distance by default; 3x is configurable per paper account.
 - Taker-fee estimate: 0.05% each way; slippage estimate: 0.05% each fill. These are editable research assumptions, not a guarantee of account fee rates or execution.
 - Daily loss cutoff 3% of the UTC day's starting marked equity, evaluated using booked P&L/fees; no new entries once the threshold is hit. Existing stops remain active; loss can exceed target during gaps or downtime. Day boundary accounting for overnight positions is approximate.
 - Conservative assumption when stop and target are both touched within the same candle: stop first (unless the open crosses a level). Gaps can exceed planned risk. No funding, liquidation/maintenance margin, bid–ask market depth, latency, partial fills, contract rounding, or real TP/SL execution is modeled. Simulated equity can become negative under severe gaps; this is not a liquidation model.
@@ -103,4 +159,86 @@ Before adding actual live execution:
 - OpenAI: https://developers.openai.com/api/docs/guides/text
 
 ## Source layout
-`engine.py`: simulation/risk engine; `market.py`: synthetic and public data; `advisor.py`: optional AI veto; `mexc_adapter.py`: no-write preview/signing; `app.py`: worker + private authenticated API; `static/index.html`: mobile dashboard; `tests/`: automated tests. Dockerfile provided for optional later deployment (bind host port only to private interface). No repository was created or pushed.
+`engine.py`: simulation/risk engine; `scanner.py`: shared-wallet watchlist and per-symbol scans; `market.py`: synthetic and public data; `advisor.py`: optional AI veto; `mexc_adapter.py`: no-write preview/signing; `app.py`: worker + private authenticated API; `static/index.html`: mobile dashboard; `tests/`: automated tests. Dockerfile provided for optional later deployment (bind host port only to private interface).
+
+## Smart perpetual scanner + live paper execution (opt-in)
+
+**Experimental research only. No exchange account, API key or orders.** This mode
+uses Hyperliquid's supported native perpetual universe (not spot, MEXC or other
+perp DEX namespaces). It discovers active markets every 60 seconds and applies
+a default 24-hour notional turnover filter of 250,000 USD. Set
+`BOT_SMART_MIN_VOLUME=0` to include every supported active market with valid
+turnover metadata. Invalid/delisted symbols or missing statistics are skipped.
+This is a liquidity heuristic, not an investment recommendation.
+
+Android (Termux), after pausing and closing any previous paper position, then
+stopping the old process and updating the repository:
+
+```bash
+python -m pip install websocket-client
+BOT_SCANNER=1 BOT_SMART=1 MARKET_FEED=hyperliquid BOT_STRATEGY=multi python phone.py
+```
+
+Windows, use the project's virtual environment (install updated requirements):
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+$env:BOT_SCANNER="1"
+$env:BOT_SMART="1"
+$env:MARKET_FEED="hyperliquid"
+$env:BOT_STRATEGY="multi"
+$env:DASHBOARD_PASSWORD="choose-your-own-16-plus-character-password"
+.\.venv\Scripts\python.exe -m uvicorn app:app --host 127.0.0.1 --port 8080
+```
+
+- **One wallet, one position:** dedicated Smart mode paper account scope, separate
+  from manual watchlist and all older accounts. Starts at 100 virtual USDC, 2:1
+  gross reward:risk and disabled equity floor. Set the desired virtual balance,
+  ratio and floor again while paused and flat. Existing balances are untouched.
+  Omit `BOT_SMART` (or set it to 0) to run the manual 1–10 watchlist again; never
+  abandon an unresolved simulated position by changing modes.
+- **Automatic universe:** no manual list is needed. REST candle snapshots use
+  fair rotating batches (up to 210 estimated provider weight per attempt,
+  15-second wait between attempts, at most four parallel requests). Coverage
+  takes multiple batches; the first history warm-up may take several minutes
+  or longer. Not all markets are checked on the same candle, and the bot can
+  miss signals. The dashboard shows discovered, eligible, attempted, warmed
+  and current-candle counts, up to 40 overview rows and a market detail dropdown.
+  At most 512 indicator histories are kept in memory; very large universes may
+  require rewarming. The metadata filter and spread threshold (0.30%) are
+  experimental. HTTP 429 pauses entries with a 60-second backoff.
+- **Entries:** unchanged 1h trend / 15m setup / closed 5m timing filters and
+  shared risk limits. Only a fresh, contiguous signal in the current completed
+  five-minute candle can queue a candidate; never use warm-up or catch-up
+  history to trade. Relative volume ranks the currently checked candidates.
+  Consumed setups are stored per account and symbol, including skipped/vetoed
+  candidates. The selected candidate waits up to 15 seconds for a fresh BBO
+  (best bid and offer) quote; long entries use ask, short entries use bid,
+  plus the existing simulated slippage; order size is capped by displayed
+  entry-side quote size. Existing opening gap and risk gates remain.
+- **Position monitor:** independent public WebSocket worker subscribes to the
+  queued/held symbol's BBO. It does not wait for the next completed candle and
+  is not blocked by REST network requests or optional AI review. Each valid,
+  timestamped, non-duplicate quote evaluates the simulated stop, target,
+  estimated net P&L and account equity floor. Long exits use bid; short exits
+  use ask, plus modeled slippage and fee. Dashboard refreshes about every 2.5s
+  (server evaluates every valid received quote). At position close, the scanner
+  rechecks eligible fresh candidates on its next batch, using the same wallet.
+- **Failure behavior:** disconnect, stale/unavailable held quote or stale
+  scanner data pause new entries; the open simulated position remains tracked.
+  The monitor reconnects and uses the next valid current quote to evaluate
+  exits even while entries are paused. No invented fills for missed ticks or
+  candle replay. A 15-second quote freshness threshold can pause quiet markets
+  even with an otherwise connected socket. Restart pauses new entries and
+  resumes monitoring saved exposure. Explicitly review and resume after errors;
+  data gaps can overshoot the stop/equity floor. Stop the old process only
+  after flat before switching modes.
+- **Simulation limits:** displayed BBO and fixed cost assumptions are not
+  guaranteed fills; full exit depth, exact maker/taker fees, funding settlement,
+  liquidation and venue-specific contract rounding are not modeled. Local
+  clock accuracy and phone connectivity/background execution matter. No
+  profitability or hard minimum balance is guaranteed. Smart mode does not
+  substitute spot prices or make real orders.
+
+Official public endpoints: [WebSocket subscriptions](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/websocket/subscriptions),
+[rate limits](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/rate-limits-and-user-limits).

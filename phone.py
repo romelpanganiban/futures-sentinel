@@ -19,7 +19,7 @@ from engine import PaperEngine
 from scanner import select_engine, poll_watchlist
 from smart import SmartEngine, SmartRunner, MIN_VOLUME
 from mexc_smart import MexcSmartRunner
-from portfolio import MexcPortfolioEngine, MexcPortfolioRunner
+from portfolio import MexcPortfolioEngine, MexcPortfolioRunner, request_paper_close
 from paper_alerts import make_alert_worker
 from paper_accounts import PaperAccounts, AccountError, scope_path, scope_lease
 from market import DEMO_START, demo_candle, mexc_candles, coins_candles, describe_feed_error, MarketCatalog, hyperliquid_candles, HyperliquidReference, valid_feed_symbol
@@ -104,6 +104,13 @@ class PhoneBot:
             except ValueError as exc:raise AccountError(str(exc),409) from exc
             self.save()
             return {"ok":True,"mode":"PAPER"}
+
+    def close_positions(self, body):
+        with self.lock:
+            result=request_paper_close(self.engine,self.accounts.active_id,body,time.time())
+            if isinstance(self.runner,MexcSmartRunner):self.runner.cancel_recovery()
+            self.save()
+            return result
 
     def tick(self, count=1):
         if self.runner:
@@ -327,7 +334,7 @@ def make_server(bot, password, port=8080):
             if self.headers.get("X-Bot-Action") != "1":
                 self.respond(403, {"error": "Action header required"})
                 return
-            if self.path in ("/api/paper/accounts","/api/paper/select","/api/paper/risk","/api/paper/watchlist"):
+            if self.path in ("/api/paper/accounts","/api/paper/select","/api/paper/risk","/api/paper/watchlist","/api/paper/close"):
                 try:
                     length=int(self.headers.get("Content-Length","0"))
                     if not 0<length<=8192 or self.headers.get("Transfer-Encoding") or self.headers.get("Content-Type","").split(";")[0].strip()!="application/json":
@@ -336,6 +343,7 @@ def make_server(bot, password, port=8080):
                     if type(body) is not dict:raise ValueError("Invalid JSON object")
                     if self.path.endswith("accounts"):result=bot.create_account(body)
                     elif self.path.endswith("select"):result=bot.select_account(body)
+                    elif self.path.endswith("close"):result=bot.close_positions(body)
                     else:result=bot.configure(body,watchlist=self.path.endswith("watchlist"))
                     self.respond(200,result)
                 except AccountError as exc:

@@ -7,6 +7,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from engine import PaperEngine
 from scanner import select_engine, poll_watchlist
+from smart import SmartEngine, SmartRunner, SCAN_SECONDS, MIN_VOLUME
 from market import demo_candle, DEMO_START, mexc_candles, coins_candles, describe_feed_error, MarketCatalog, hyperliquid_candles, HyperliquidReference, valid_feed_symbol
 from advisor import make_review
 from activity import FeedActivity
@@ -24,12 +25,18 @@ STRATEGY=os.getenv("BOT_STRATEGY","baseline").lower()
 if STRATEGY not in ("baseline","multi") or (STRATEGY=="multi" and MODE not in ("coins","hyperliquid")):
     raise RuntimeError("Multi strategy requires Coins.ph spot proxy or Hyperliquid perpetual candles")
 SCANNER=os.getenv("BOT_SCANNER","0")=="1"
-catalog=MarketCatalog(MODE) if SCANNER else None
-reference=HyperliquidReference() if MODE=="hyperliquid" else None
+SMART=os.getenv("BOT_SMART","0")=="1"
+if SMART and (MODE!="hyperliquid" or STRATEGY!="multi" or not SCANNER):
+    raise RuntimeError("Smart mode requires Hyperliquid multi-timeframe scanner")
+if SMART:
+    try:import websocket
+    except ImportError:raise RuntimeError("Install websocket-client before starting smart mode")
+catalog=MarketCatalog(MODE) if SCANNER and not SMART else None
+reference=HyperliquidReference() if MODE=="hyperliquid" and not SMART else None
 if SCANNER and MODE=="demo":raise RuntimeError("Watchlist requires a real public data feed.")
-ENGINE=select_engine(MODE,STRATEGY,SCANNER)
+ENGINE=SmartEngine if SMART else select_engine(MODE,STRATEGY,SCANNER)
 SECONDS=ENGINE.bar_seconds
-STATE=scope_path(os.getenv("BOT_STATE_DIR",str(ROOT/"state")),MODE,SYMBOL,STRATEGY,SCANNER)
+STATE=scope_path(os.getenv("BOT_STATE_DIR",str(ROOT/"state")),MODE,SYMBOL,STRATEGY,"smart" if SMART else SCANNER)
 REVIEW=make_review()
 LOCK=threading.RLock()
 accounts=PaperAccounts(STATE,ENGINE)
@@ -41,8 +48,23 @@ activity=FeedActivity(candle_minutes=SECONDS//60)
 def save():
     accounts.save()
 
+runner=SmartRunner(LOCK,lambda:engine,save,REVIEW,float(os.getenv("BOT_SMART_MIN_VOLUME",str(MIN_VOLUME)))) if SMART else None
+
 def tick(count=1):
     global error,last_poll
+    if runner:
+        with LOCK:
+            before=engine;a=activity;a.begin()
+        try:processed,err=runner.scan()
+        except Exception as exc:
+            processed=0;err=describe_feed_error(exc)+" Smart scanner paused."
+            with LOCK:
+                if engine is before:runner.scan_error=err;runner._pause(engine,err,time.time())
+        with LOCK:
+            if engine is before:
+                error=runner.error();a.finish(processed,error=err)
+                if not err and runner.last_success is not None:last_poll=int(time.time())
+            return error
     with LOCK:
         activity.begin()
         processed=0
@@ -94,22 +116,27 @@ async def lifespan(app):
         with LOCK:
             accounts.reload()
             engine=accounts.engine
+            if runner:runner.reset()
             if not engine.s["history"] and MODE=="demo":
                 for i in range(40):engine.process(demo_candle(i),allow_entries=False)
             save()
         stop=asyncio.Event()
+        quote_stop=threading.Event()
+        quote_thread=threading.Thread(target=runner.quote_loop,args=(quote_stop,),daemon=True) if runner else None
+        if quote_thread:quote_thread.start()
         async def loop():
             while not stop.is_set():
                 await asyncio.to_thread(tick)
                 try:
-                    await asyncio.wait_for(stop.wait(), timeout=4 if MODE=="demo" else 30)
+                    await asyncio.wait_for(stop.wait(), timeout=SCAN_SECONDS if SMART else 4 if MODE=="demo" else 30)
                 except asyncio.TimeoutError:
                     pass
         task=asyncio.create_task(loop())
         try:yield
         finally:
-            stop.set()
+            stop.set();quote_stop.set()
             await task
+            if quote_thread:await asyncio.to_thread(quote_thread.join)
 app=FastAPI(title="Futures Sentinel",docs_url=None,redoc_url=None,openapi_url=None,lifespan=lifespan)
 security=HTTPBasic()
 def require(credentials:HTTPBasicCredentials=Depends(security)):
@@ -138,8 +165,10 @@ def status():
         data=engine.status()
         data.update(feed=MODE,symbol=engine.s["focus_symbol"] if SCANNER else SYMBOL if MODE!="demo" else "DEMO_USDT",
                     error=error,ai_review=bool(REVIEW),last_poll=last_poll, activity=activity.status(),
-                    server_time=int(time.time()),poll_interval=4 if MODE=='demo' else 30)
+                    server_time=int(time.time()),poll_interval=SCAN_SECONDS if SMART else 4 if MODE=='demo' else 30)
         data.update(accounts.status_fields())
+        if runner:
+            data.update(runner.status());data["error"]=runner.error()
         if catalog:data["market_catalog"]=catalog.status()
         if reference:data["perpetual_reference"]=reference.status(engine.s["watchlist"] if SCANNER else [SYMBOL])
         data["price_unit"]="USD" if MODE=="hyperliquid" else "USDT"
@@ -164,6 +193,7 @@ def select_account(body:dict):
             accounts.select(body["id"],body["expected_id"])
             engine=accounts.engine
             if before!=accounts.active_id:
+                if runner:runner.reset()
                 activity=FeedActivity(candle_minutes=SECONDS//60)
                 last_poll=None
                 if SCANNER or reference:error="Account changed; waiting for new market data."
@@ -187,6 +217,7 @@ def configure_watchlist(body:dict):
     with LOCK:
         if set(body)!={"expected_id","symbols"}:raise HTTPException(400,"Invalid watchlist fields")
         if body["expected_id"]!=accounts.active_id:raise HTTPException(409,"Active account changed")
+        if SMART:raise HTTPException(409,"Smart mode automatically discovers markets")
         if not SCANNER:raise HTTPException(409,"Start in watchlist mode first")
         try:engine.configure_watchlist(body["symbols"])
         except ValueError as exc:raise HTTPException(409,str(exc))
@@ -206,7 +237,7 @@ def control(action:str,request:Request):
         else:
             if action=="pause":engine.pause(True)
             elif action=="resume":
-                if error or engine.s["account_halted"]:raise HTTPException(409,"Resolve feed failure or account protection before resuming")
+                if (runner.error() if runner else error) or engine.s["account_halted"]:raise HTTPException(409,"Resolve feed failure or account protection before resuming")
                 try:engine.pause(False)
                 except ValueError as exc:raise HTTPException(409,str(exc))
             elif action=="live":raise HTTPException(403,"Live execution unavailable in this release")

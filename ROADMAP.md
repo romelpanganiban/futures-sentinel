@@ -139,3 +139,28 @@ See [README.md](README.md) for startup commands, current risk assumptions, exist
 - [ ] Model depth-aware exits, venue fees/funding, contract rounding,
   liquidation and offline gap behavior; compare out-of-sample paper results
   after costs. Real execution remains locked.
+
+## MEXC $10 execution-readiness checkpoint (live remains locked)
+
+- [x] Implemented standalone offline capital/minimum-order budget inspection
+  and optional MEXC public contract/ticker GETs. Conservative size constraints,
+  stale/spread checks and fail-closed unknown country/account authorization.
+- [x] Implemented optional, strictly GET-only signed account inspection
+  (existing authorized read-only credentials, local masked input, no key
+  persistence, fixed endpoint whitelist/no redirects). Checks assets,
+  positions and ordinary orders; fixture-tested, not connected to owner
+  account. Conditional/trailing/TP-SL orders, account modes, actual API fees,
+  daily P&L and funding must still be reconciled.
+- [x] Implemented separate offline SQLite order state rehearsal with unique
+  persisted intent, one active intent, uncertainty/no-retry latch, partial
+  fills/mismatched snapshots/protection coverage checks and acknowledgement
+  only after fixture-confirmed flat state. No live exchange transport, no
+  integration into actual bot execution, no exchange-side stop verification.
+- [ ] Verify current local authorization for MEXC and account eligibility.
+  Its app accessibility is not evidence of authorization; the Philippine SEC
+  named it in the 2025 warning and MEXC has no API sandbox.
+- [ ] Complete real MEXC-native signal/quote feed, full account and order
+  reconciliation, realistic contract/fee/funding paper model, independently
+  verified reduce-only protections, actual execution and crash recovery tests,
+  plus separately approved deployment. Keep real-trading lock; do not raise
+  leverage to make a 10 USDT trial fit minimum contract size.

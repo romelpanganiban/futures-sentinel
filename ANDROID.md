@@ -137,3 +137,24 @@ No real money or exchange account is connected.
 To return to the old custom watchlist, first pause and wait until flat, then
 Ctrl+C and launch the earlier command without `BOT_SMART=1`. The prior wallet
 and history remain available. No need to delete any state files.
+
+## MEXC $10 readiness inspection (separate from paper mode)
+
+The new readiness script runs on Windows or Termux; no dependency or API key
+is needed for the local estimate. Stop a running paper server or use a separate
+terminal session.
+
+```bash
+python mexc_preflight.py --capital 10 --floor 8 --symbol STRK_USDT
+python mexc_preflight.py --capital 10 --floor 8 --symbol STRK_USDT --public
+python execution_rehearsal.py
+```
+
+The first command is offline, the second reads public MEXC contract/ticker
+data only, and the third runs a temporary offline order lifecycle rehearsal.
+A network error must not trigger a fallback or real orders. The current
+Philippine venue authorization and account eligibility are unverified; MEXC
+does not offer an API sandbox. The actual live order lock is unchanged, and
+no deposit is necessary for these checks. Read-only account inspection
+details and caveats are in README.md. Never share API secrets or enable
+trade/withdrawal permissions for inspection.

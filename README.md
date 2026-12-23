@@ -242,3 +242,76 @@ $env:DASHBOARD_PASSWORD="choose-your-own-16-plus-character-password"
 
 Official public endpoints: [WebSocket subscriptions](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/websocket/subscriptions),
 [rate limits](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/rate-limits-and-user-limits).
+
+## MEXC execution-readiness foundation ($10 cap; no real orders)
+
+MEXC was identified by the Philippines SEC in its August 2025 advisory on
+unregistered platforms. Being able to open its app does not establish
+authorization; current authorization and actual API eligibility must be
+independently verified. MEXC's official API FAQ states that its exchange API
+connects to the live environment, with no sandbox. This update therefore
+**does not enable real orders or add a live-mode flag**. The paper modes and
+existing wallets remain unchanged.
+
+Use the new local, standalone preflight script to check the proposed trial
+risk envelope. No network request or credentials are used by default:
+
+```bash
+python mexc_preflight.py --capital 10 --floor 8 --symbol STRK_USDT
+```
+
+Optional public market check (no credentials, no account changes):
+
+```bash
+python mexc_preflight.py --capital 10 --floor 8 --symbol STRK_USDT --public
+```
+
+The report separates the hypothetical trial cap from real account balances.
+At 10 USDT, current 2x / 35% margin settings cap notional at 7 USDT before
+fees/other limits, with at most 0.10 USDT planned risk per trade and 0.30 USDT
+initial daily risk budget. The 8 USDT floor is a proposed research setting, not
+a guaranteed loss limit. Public data inspects current same-venue bid/ask,
+contract size, quantity increments, minimum volume, spread, public allowance
+and country leverage field. It will never round a proposed order up or increase
+leverage to meet a contract minimum. A missing/zero country limit is treated as
+unverified, not permission. These are preliminary estimates, not executable sizes.
+Contract API metadata does not verify account-level fees, legal eligibility,
+or exchange order permissions.
+
+Only if independently authorized, an existing read-only futures API key can
+be used for the standalone account inspection with `--account`. It asks for
+local confirmation and masked key input, checks USDT equity/available cash,
+ordinary open orders (first page) and positions via explicitly allowlisted
+signed GET requests. It discloses incomplete coverage: conditional/trailing
+orders, position mode, daily realized P&L/funding and account-specific fees
+are not reconciled. No real account is contacted by default. Do not create
+or enable order/withdrawal permissions for this inspection; never expose
+secrets in a chat, screenshots, shell history, repository or dashboard. No
+credentials or raw account payloads are written to disk; only the limited
+inspection report is printed to the local terminal. HTTPS redirects and
+unknown endpoints are refused. If access is unavailable, do not use a VPN or
+alternative host to bypass restrictions.
+
+`python execution_rehearsal.py` runs a fully local, temporary SQLite
+demonstration. A unique intent is persisted before a hypothetical submission;
+an uncertain dispatch locks the journal and cannot be retried. A partial
+fill, mismatched/unknown response or inadequate reduce-only protective
+coverage blocks another intent. A fixture must reconcile flat exposure,
+no outstanding orders and terminal status before manual acknowledgement.
+This is an offline fixture state machine only: no actual order payload is
+sent, no exchange-native stop is placed/verified, no real exit is automated,
+and the demonstration's database is temporary. It does not drive the bot.
+
+The next steps remain: confirm authorization/eligibility, validate native
+MEXC data and account reconciliation (including all order types/fees/funding),
+implement and independently test actual protected, bounded execution and
+recovery, review out-of-sample paper results, and obtain a separate explicit
+deployment approval. Do not deposit funds merely to run this development test.
+
+Sources: [Philippine SEC advisory](https://www.sec.gov.ph/wp-content/uploads/2025/08/2025Advisory-UnregisteredCryptoPlatforms.pdf),
+[MEXC API FAQ](https://www.mexc.com/mexc-api), [futures authentication](https://www.mexc.com/api-docs/futures/integration-guide),
+[contract details](https://www.mexc.com/api-docs/futures/market-endpoints/get-contract-info),
+[ticker](https://www.mexc.com/api-docs/futures/market-endpoints/get-ticker-contract-market-data),
+[account assets](https://www.mexc.com/api-docs/futures/account-and-trading-endpoints/get-all-account-assets),
+[open positions](https://www.mexc.com/api-docs/futures/account-and-trading-endpoints/get-open-positions),
+[current orders](https://www.mexc.com/api-docs/futures/account-and-trading-endpoints/get-current-orders).

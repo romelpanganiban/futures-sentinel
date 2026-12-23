@@ -102,3 +102,62 @@ def describe_feed_error(exc):
     if isinstance(exc,(ValueError,KeyError,TypeError)):
         return "Market-data response was invalid; verify pair, format and timestamps."
     return "Market-data feed unavailable, stale or incomplete. Check provider status."
+
+# Read-only listing discovery, separate from candle health. Never changes feeds.
+STARTER_SYMBOLS=["BTC_USDT","ETH_USDT","SOL_USDT","XRP_USDT","PEPE_USDT","DOGE_USDT","SUI_USDT","STRK_USDT","INIT_USDT","ZEC_USDT"]
+
+def parse_coins_catalog(data):
+    if not isinstance(data,dict) or not isinstance(data.get("symbols"),list):
+        raise ValueError("Invalid Coins.ph market catalog")
+    symbols=set()
+    for row in data["symbols"]:
+        if not isinstance(row,dict) or row.get("status")!="TRADING" or row.get("quoteAsset")!="USDT":continue
+        base=row.get("baseAsset")
+        if isinstance(base,str) and re.fullmatch(r"[A-Z0-9]{2,20}",base) and row.get("symbol")==base+"USDT":
+            symbols.add(base+"_USDT")
+    return sorted(symbols)
+
+def parse_mexc_catalog(data):
+    if not isinstance(data,list):raise ValueError("Invalid MEXC market catalog")
+    symbols=set()
+    for row in data:
+        if not isinstance(row,dict) or row.get("state")!=0 or row.get("futureType")!=1 or row.get("quoteCoin")!="USDT" or row.get("settleCoin")!="USDT" or row.get("isHidden") is True:continue
+        symbol=row.get("symbol")
+        if isinstance(symbol,str) and re.fullmatch(r"[A-Z0-9]{2,20}_USDT",symbol):symbols.add(symbol)
+    return sorted(symbols)
+
+def list_public_markets(feed):
+    if feed=="coins":
+        url="https://api.pro.coins.ph/openapi/v1/exchangeInfo"
+        req=Request(url,headers={"Accept":"application/json","User-Agent":"FuturesSentinel/0.3"})
+        with urlopen(req,timeout=12) as response:data=json.load(response)
+        symbols=parse_coins_catalog(data)
+    elif feed=="mexc":
+        symbols=parse_mexc_catalog(public_json("/api/v1/contract/detail"))
+    else:raise ValueError("Market listing not supported for this feed")
+    if not symbols:raise ValueError("No active USDT markets returned")
+    return symbols
+
+class MarketCatalog:
+    """Session-only listing cache. Unknown/stale suggestions are clearly labeled."""
+    def __init__(self,feed):
+        self.feed=feed
+        self.symbols=list(STARTER_SYMBOLS)
+        self.last_attempt=None
+        self.last_success=None
+        self.error=None
+
+    def refresh(self, now=None):
+        now=int(time.time()) if now is None else now
+        if self.last_attempt is not None and now-self.last_attempt<300:return
+        self.last_attempt=now
+        try:
+            self.symbols=list_public_markets(self.feed)
+            self.last_success=now
+            self.error=None
+        except Exception as exc:
+            self.error=describe_feed_error(exc)
+
+    def status(self):
+        return {"symbols":self.symbols,"verified":self.last_success is not None and self.error is None,
+                "last_success":self.last_success,"error":self.error}

@@ -9,6 +9,7 @@ from engine import PaperEngine
 from scanner import select_engine, poll_watchlist
 from smart import SmartEngine, SmartRunner, MIN_VOLUME
 from mexc_smart import MexcSmartEngine, MexcSmartRunner
+from paper_alerts import make_alert_worker
 from market import demo_candle, DEMO_START, mexc_candles, coins_candles, describe_feed_error, MarketCatalog, hyperliquid_candles, HyperliquidReference, valid_feed_symbol
 from advisor import make_review
 from activity import FeedActivity
@@ -49,7 +50,9 @@ activity=FeedActivity(candle_minutes=SECONDS//60)
 def save():
     accounts.save()
 
-runner=(MexcSmartRunner if MODE=="mexc" else SmartRunner)(LOCK,lambda:engine,save,REVIEW,float(os.getenv("BOT_SMART_MIN_VOLUME",str(MIN_VOLUME)))) if SMART else None
+runner=(MexcSmartRunner if MODE=="mexc" else SmartRunner)(LOCK,lambda:engine,save,REVIEW,float(os.getenv("BOT_SMART_MIN_VOLUME",str(MIN_VOLUME))),
+    **({"auto_recover":os.getenv("BOT_AUTO_RECOVER","0")=="1"} if MODE=="mexc" else {})) if SMART else None
+alerts=None
 
 def tick(count=1):
     global error,last_poll
@@ -112,7 +115,7 @@ def tick(count=1):
 
 @asynccontextmanager
 async def lifespan(app):
-    global engine
+    global engine,alerts
     with scope_lease(STATE):
         with LOCK:
             accounts.reload()
@@ -121,8 +124,11 @@ async def lifespan(app):
             if not engine.s["history"] and MODE=="demo":
                 for i in range(40):engine.process(demo_candle(i),allow_entries=False)
             save()
+        alerts=make_alert_worker(LOCK,lambda:engine,STATE)
         stop=asyncio.Event()
         quote_stop=threading.Event()
+        alert_thread=threading.Thread(target=alerts.loop,args=(quote_stop,),daemon=True) if alerts else None
+        if alert_thread:alert_thread.start()
         quote_thread=threading.Thread(target=runner.quote_loop,args=(quote_stop,),daemon=True) if runner else None
         if quote_thread:quote_thread.start()
         async def loop():
@@ -138,6 +144,8 @@ async def lifespan(app):
             stop.set();quote_stop.set()
             await task
             if quote_thread:await asyncio.to_thread(quote_thread.join)
+            if alert_thread:await asyncio.to_thread(alert_thread.join)
+            alerts=None
 app=FastAPI(title="Futures Sentinel",docs_url=None,redoc_url=None,openapi_url=None,lifespan=lifespan)
 security=HTTPBasic()
 def require(credentials:HTTPBasicCredentials=Depends(security)):
@@ -173,6 +181,7 @@ def status():
         if catalog:data["market_catalog"]=catalog.status()
         if reference:data["perpetual_reference"]=reference.status(engine.s["watchlist"] if SCANNER else [SYMBOL])
         data["price_unit"]="USD" if MODE=="hyperliquid" else "USDT"
+        data["paper_alerts"]=alerts.status() if alerts else {"enabled":False}
         return JSONResponse(data)
 
 @app.post("/api/paper/accounts",dependencies=[Depends(require),Depends(action_guard)])
@@ -209,6 +218,7 @@ def configure_risk(body:dict):
         if body["expected_id"]!=accounts.active_id:raise HTTPException(409,"Active account changed")
         try:engine.configure_risk(body["reward_risk"],body["equity_floor"],body["acknowledge"])
         except ValueError as exc:raise HTTPException(409,str(exc))
+        if isinstance(runner,MexcSmartRunner):runner.cancel_recovery()
         save()
         return {"ok":True,"mode":"PAPER"}
 
@@ -236,11 +246,14 @@ def control(action:str,request:Request):
             if MODE!="demo":raise HTTPException(400,"Accelerated steps are demo only")
             tick(30)
         else:
-            if action=="pause":engine.pause(True)
+            if action=="pause":
+                if isinstance(runner,MexcSmartRunner):runner.cancel_recovery()
+                engine.pause(True)
             elif action=="resume":
                 if (runner.error() if runner else error) or engine.s["account_halted"]:raise HTTPException(409,"Resolve feed failure or account protection before resuming")
                 try:engine.pause(False)
                 except ValueError as exc:raise HTTPException(409,str(exc))
+                if isinstance(runner,MexcSmartRunner):runner.cancel_recovery()
             elif action=="live":raise HTTPException(403,"Live execution unavailable in this release")
             else:raise HTTPException(404,"Unknown action")
             save()

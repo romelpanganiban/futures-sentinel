@@ -411,3 +411,116 @@ Official references: [public market API](https://www.mexc.com/api-docs/futures/m
 [closed candle fields](https://www.mexc.com/api-docs/futures/market-endpoints/get-candlestick-data),
 [ticker](https://www.mexc.com/api-docs/futures/market-endpoints/get-ticker-contract-market-data),
 [API fee schedule announcement](https://www.mexc.com/announcements/article/updates-to-api-futures-trading-fees-jun-1-2026-17827791535742).
+
+## Unattended paper operation (optional; real orders still locked)
+
+This update adds explicitly opt-in recovery and outbound Telegram paper
+alerts. It does **not** enable a real exchange account or place an
+exchange-side stop order. Paper losses and gains are virtual.
+
+### Start/recover without watching the dashboard continuously
+
+From the repository on Windows PowerShell, after merging/pulling:
+
+```powershell
+$env:BOT_SCANNER="1"
+$env:BOT_SMART="1"
+$env:MARKET_FEED="mexc"
+$env:BOT_STRATEGY="multi"
+$env:AI_REVIEW="off"
+$env:BOT_AUTO_RECOVER="1"
+$env:BOT_TELEGRAM="0"
+python phone.py
+```
+
+Auto-recovery is **off by default** and only applies in MEXC smart paper
+mode. Manually start the paper account once after startup. A narrowly
+classified temporary depth fault (timeout, connection reset/aborted, HTTP
+429/502/503/504) while entries were enabled and the account was flat
+can automatically resume, subject to the normal daily/equity gates,
+three consecutive distinct recent valid quotes of one eligible symbol,
+and a real successful closed-candle request after the fault. The queue is
+cleared and pre-recovery signals are invalidated; only future fresh bars
+may create candidates. The depth worker uses a 60-second local backoff on an
+HTTP rate-limit response. Long gaps between
+quotes reset the confirmation count.
+
+If there was a pending/held position, a floor/daily halt, unknown response,
+invalid data, refused access, TLS failure, missing/changed contract
+metadata or unrelated scanner fault, entries remain paused for review.
+Existing held simulated positions are monitored on new valid snapshots
+and retain their stop, target and exit latch; they are not reopened or
+filled retrospectively. Clicking **Pause entries** cancels recovery even
+when recovery is already waiting. Risk edits, account changes, process
+restart and shutdown also cancel it. A stopped PC or suspended phone
+cannot monitor its positions. Restart always needs explicit start.
+No guaranteed fill or hard loss limitation exists.
+
+### Telegram: optional notifications, not remote commands
+
+Messages contain selected **paper** entry/exit and safety events, including
+modeled P&L from close events, sent to the private chat you choose. Telegram
+is optional and is not an execution or risk-control dependency. No
+incoming messages can control the bot, and no MEXC credentials are needed.
+
+1. In Telegram use the official @BotFather to create your own bot.
+   Open that bot's private chat and send `/start`.
+2. In your **local terminal**, run:
+
+   ```powershell
+   python paper_alerts.py --discover-chat
+   ```
+
+   Enter the bot token into the masked prompt. Select your own positive
+   private chat ID from the output. Do not share the token, chat ID or
+   screenshots containing them. Do not use groups or channels.
+3. Run the local test and enter the token and private chat ID when asked:
+
+   ```powershell
+   python paper_alerts.py --test-alert
+   ```
+
+   This sends exactly a requested **paper notification test**, not an order.
+4. Restart the paper server with `$env:BOT_TELEGRAM="1"`. `phone.py` will
+   ask for the token (masked) and chat ID locally if not already supplied
+   through `BOT_TELEGRAM_TOKEN` and `BOT_TELEGRAM_CHAT_ID` environment variables.
+   FastAPI `app.py` requires those local environment variables when enabled.
+   Do not commit secrets or type literal tokens into shell commands/history.
+   Telegram setup sends only your selected paper events to Telegram.
+   Use `BOT_TELEGRAM=0` to disable this opt-in export.
+
+Alert state is shown on the dashboard. A background worker copies recent
+persisted paper events under a short lock and performs independent HTTPS
+requests; neither slow Telegram delivery nor its failure holds the account
+lock or changes trading state. No paid broadcasts, redirect or remote-control
+endpoint is used. The local, ignored `state/` alert SQLite file retains a
+bounded 500-message queue and delivery cursor, with retry/backoff, no stored
+token/chat ID and a hashed destination binding. If the token/chat changes,
+archive only that scope's `.alerts.sqlite` queue while stopped and review
+any unsent alerts before creating a new queue; never delete wallet state.
+Old events are skipped on first enable; events beyond the rolling 100-event
+history, inactive-account switching between polls, storage failure, or
+queue overflow can lose notifications. Delivery after a lost network
+acknowledgement may be duplicated; a stable event sequence identifies it.
+Not a guaranteed alarm system. A refused token/chat blocks sending pending
+alerts until local review/restart. Check queued/lost/error counters.
+
+### Stricter offline protection verification
+
+```bash
+python execution_rehearsal.py --strict-protection
+```
+
+The simulated intent persists exact entry/stop/target prices and the
+reference trigger source. It rejects a stop/target with the wrong direction,
+symbol, intent link, size, trigger, source, inactive state, duplicate ID,
+missing reduce-only flag or stale observation. Fresh empty detailed fixture
+confirmation is required before a strict intent can be acknowledged as flat.
+The command deliberately injects a wrong-direction stop and should output
+`NEEDS_RECONCILIATION` and `halted: true`. This is isolated fixture logic,
+not exchange-native validation, and does not place or manage an actual
+protective order. Live execution, real position/account checks, verified
+venue eligibility, real fee/funding reconciliation, and an independent
+deployment review are still pending.
+
+Telegram setup reference: [official Bot API](https://core.telegram.org/bots/api).

@@ -6,6 +6,7 @@ from fastapi import FastAPI, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from engine import PaperEngine
+from scanner import BaselineWatchlist, MultiWatchlist, poll_watchlist
 from market import demo_candle, DEMO_START, mexc_candles, coins_candles, describe_feed_error
 from advisor import make_review
 from activity import FeedActivity
@@ -22,14 +23,16 @@ if len(PASSWORD)<16:raise RuntimeError("Set DASHBOARD_PASSWORD to at least 16 ch
 STRATEGY=os.getenv("BOT_STRATEGY","baseline").lower()
 if STRATEGY not in ("baseline","multi") or (STRATEGY=="multi" and MODE!="coins"):
     raise RuntimeError("Multi strategy is available only with Coins.ph spot-proxy paper data")
-ENGINE=MultiTimeframeEngine if STRATEGY=="multi" else PaperEngine
+SCANNER=os.getenv("BOT_SCANNER","0")=="1"
+if SCANNER and MODE=="demo":raise RuntimeError("Watchlist requires a real public data feed.")
+ENGINE=(MultiWatchlist if STRATEGY=="multi" else BaselineWatchlist) if SCANNER else (MultiTimeframeEngine if STRATEGY=="multi" else PaperEngine)
 SECONDS=ENGINE.bar_seconds
-STATE=scope_path(os.getenv("BOT_STATE_DIR",str(ROOT/"state")),MODE,SYMBOL,STRATEGY)
+STATE=scope_path(os.getenv("BOT_STATE_DIR",str(ROOT/"state")),MODE,SYMBOL,STRATEGY,SCANNER)
 REVIEW=make_review()
 LOCK=threading.RLock()
 accounts=PaperAccounts(STATE,ENGINE)
 engine=accounts.engine
-error=None
+error="Waiting for first watchlist scan." if SCANNER else None
 last_poll=None
 activity=FeedActivity(candle_minutes=SECONDS//60)
 
@@ -42,6 +45,15 @@ def tick(count=1):
         activity.begin()
         processed=0
         try:
+            if SCANNER:
+                def fetch(symbol,last,now):
+                    if STRATEGY=="multi":return coins_candles(symbol,last,now=now,interval="5m")
+                    return (mexc_candles if MODE=="mexc" else coins_candles)(symbol,last,now=now)
+                processed,error=poll_watchlist(engine,fetch,int(time.time()),REVIEW)
+                save()
+                if not error:last_poll=int(time.time())
+                activity.finish(processed,error=error)
+                return error
             if MODE=="demo":
                 i=(engine.s["last_time"]-DEMO_START)//900+1 if engine.s["last_time"] else 0
                 for j in range(count):
@@ -118,7 +130,7 @@ def index():return (ROOT/"static/index.html").read_text(encoding="utf-8")
 def status():
     with LOCK:
         data=engine.status()
-        data.update(feed=MODE,symbol=SYMBOL if MODE!="demo" else "DEMO_USDT",
+        data.update(feed=MODE,symbol=engine.s["focus_symbol"] if SCANNER else SYMBOL if MODE!="demo" else "DEMO_USDT",
                     error=error,ai_review=bool(REVIEW),last_poll=last_poll, activity=activity.status(),
                     server_time=int(time.time()),poll_interval=4 if MODE=='demo' else 30)
         data.update(accounts.status_fields())
@@ -135,7 +147,7 @@ def create_account(body:dict):
 
 @app.post("/api/paper/select",dependencies=[Depends(require),Depends(action_guard)])
 def select_account(body:dict):
-    global engine, activity, last_poll
+    global engine, activity, last_poll, error
     with LOCK:
         try:
             if set(body)!={"id","expected_id"}:raise AccountError("Invalid selection fields.")
@@ -145,9 +157,34 @@ def select_account(body:dict):
             if before!=accounts.active_id:
                 activity=FeedActivity(candle_minutes=SECONDS//60)
                 last_poll=None
+                if SCANNER:error="Account changed; waiting for new market data."
             return {"ok":True,"mode":"PAPER"}
         except AccountError as exc:
             raise HTTPException(exc.status,str(exc))
+
+@app.post("/api/paper/risk",dependencies=[Depends(require),Depends(action_guard)])
+def configure_risk(body:dict):
+    with LOCK:
+        if set(body)!={"expected_id","reward_risk","equity_floor","acknowledge"}:raise HTTPException(400,"Invalid risk fields")
+        if body["expected_id"]!=accounts.active_id:raise HTTPException(409,"Active account changed")
+        try:engine.configure_risk(body["reward_risk"],body["equity_floor"],body["acknowledge"])
+        except ValueError as exc:raise HTTPException(409,str(exc))
+        save()
+        return {"ok":True,"mode":"PAPER"}
+
+@app.post("/api/paper/watchlist",dependencies=[Depends(require),Depends(action_guard)])
+def configure_watchlist(body:dict):
+    global activity,last_poll,error
+    with LOCK:
+        if set(body)!={"expected_id","symbols"}:raise HTTPException(400,"Invalid watchlist fields")
+        if body["expected_id"]!=accounts.active_id:raise HTTPException(409,"Active account changed")
+        if not SCANNER:raise HTTPException(409,"Start in watchlist mode first")
+        try:engine.configure_watchlist(body["symbols"])
+        except ValueError as exc:raise HTTPException(409,str(exc))
+        activity=FeedActivity(candle_minutes=SECONDS//60);last_poll=None
+        error="Watchlist changed; waiting for new market data."
+        save()
+        return {"ok":True,"mode":"PAPER"}
 
 @app.post("/api/control/{action}",dependencies=[Depends(require),Depends(action_guard)])
 def control(action:str,request:Request):
@@ -160,8 +197,9 @@ def control(action:str,request:Request):
         else:
             if action=="pause":engine.pause(True)
             elif action=="resume":
-                if error:raise HTTPException(409,"Resolve feed or engine failure before resuming")
-                engine.pause(False)
+                if error or engine.s["account_halted"]:raise HTTPException(409,"Resolve feed failure or account protection before resuming")
+                try:engine.pause(False)
+                except ValueError as exc:raise HTTPException(409,str(exc))
             elif action=="live":raise HTTPException(403,"Live execution unavailable in this release")
             else:raise HTTPException(404,"Unknown action")
             save()

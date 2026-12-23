@@ -160,3 +160,85 @@ Before adding actual live execution:
 
 ## Source layout
 `engine.py`: simulation/risk engine; `scanner.py`: shared-wallet watchlist and per-symbol scans; `market.py`: synthetic and public data; `advisor.py`: optional AI veto; `mexc_adapter.py`: no-write preview/signing; `app.py`: worker + private authenticated API; `static/index.html`: mobile dashboard; `tests/`: automated tests. Dockerfile provided for optional later deployment (bind host port only to private interface).
+
+## Smart perpetual scanner + live paper execution (opt-in)
+
+**Experimental research only. No exchange account, API key or orders.** This mode
+uses Hyperliquid's supported native perpetual universe (not spot, MEXC or other
+perp DEX namespaces). It discovers active markets every 60 seconds and applies
+a default 24-hour notional turnover filter of 250,000 USD. Set
+`BOT_SMART_MIN_VOLUME=0` to include every supported active market with valid
+turnover metadata. Invalid/delisted symbols or missing statistics are skipped.
+This is a liquidity heuristic, not an investment recommendation.
+
+Android (Termux), after pausing and closing any previous paper position, then
+stopping the old process and updating the repository:
+
+```bash
+python -m pip install websocket-client
+BOT_SCANNER=1 BOT_SMART=1 MARKET_FEED=hyperliquid BOT_STRATEGY=multi python phone.py
+```
+
+Windows, use the project's virtual environment (install updated requirements):
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+$env:BOT_SCANNER="1"
+$env:BOT_SMART="1"
+$env:MARKET_FEED="hyperliquid"
+$env:BOT_STRATEGY="multi"
+$env:DASHBOARD_PASSWORD="choose-your-own-16-plus-character-password"
+.\.venv\Scripts\python.exe -m uvicorn app:app --host 127.0.0.1 --port 8080
+```
+
+- **One wallet, one position:** dedicated Smart mode paper account scope, separate
+  from manual watchlist and all older accounts. Starts at 100 virtual USDC, 2:1
+  gross reward:risk and disabled equity floor. Set the desired virtual balance,
+  ratio and floor again while paused and flat. Existing balances are untouched.
+  Omit `BOT_SMART` (or set it to 0) to run the manual 1–10 watchlist again; never
+  abandon an unresolved simulated position by changing modes.
+- **Automatic universe:** no manual list is needed. REST candle snapshots use
+  fair rotating batches (up to 210 estimated provider weight per attempt,
+  15-second wait between attempts, at most four parallel requests). Coverage
+  takes multiple batches; the first history warm-up may take several minutes
+  or longer. Not all markets are checked on the same candle, and the bot can
+  miss signals. The dashboard shows discovered, eligible, attempted, warmed
+  and current-candle counts, up to 40 overview rows and a market detail dropdown.
+  At most 512 indicator histories are kept in memory; very large universes may
+  require rewarming. The metadata filter and spread threshold (0.30%) are
+  experimental. HTTP 429 pauses entries with a 60-second backoff.
+- **Entries:** unchanged 1h trend / 15m setup / closed 5m timing filters and
+  shared risk limits. Only a fresh, contiguous signal in the current completed
+  five-minute candle can queue a candidate; never use warm-up or catch-up
+  history to trade. Relative volume ranks the currently checked candidates.
+  Consumed setups are stored per account and symbol, including skipped/vetoed
+  candidates. The selected candidate waits up to 15 seconds for a fresh BBO
+  (best bid and offer) quote; long entries use ask, short entries use bid,
+  plus the existing simulated slippage; order size is capped by displayed
+  entry-side quote size. Existing opening gap and risk gates remain.
+- **Position monitor:** independent public WebSocket worker subscribes to the
+  queued/held symbol's BBO. It does not wait for the next completed candle and
+  is not blocked by REST network requests or optional AI review. Each valid,
+  timestamped, non-duplicate quote evaluates the simulated stop, target,
+  estimated net P&L and account equity floor. Long exits use bid; short exits
+  use ask, plus modeled slippage and fee. Dashboard refreshes about every 2.5s
+  (server evaluates every valid received quote). At position close, the scanner
+  rechecks eligible fresh candidates on its next batch, using the same wallet.
+- **Failure behavior:** disconnect, stale/unavailable held quote or stale
+  scanner data pause new entries; the open simulated position remains tracked.
+  The monitor reconnects and uses the next valid current quote to evaluate
+  exits even while entries are paused. No invented fills for missed ticks or
+  candle replay. A 15-second quote freshness threshold can pause quiet markets
+  even with an otherwise connected socket. Restart pauses new entries and
+  resumes monitoring saved exposure. Explicitly review and resume after errors;
+  data gaps can overshoot the stop/equity floor. Stop the old process only
+  after flat before switching modes.
+- **Simulation limits:** displayed BBO and fixed cost assumptions are not
+  guaranteed fills; full exit depth, exact maker/taker fees, funding settlement,
+  liquidation and venue-specific contract rounding are not modeled. Local
+  clock accuracy and phone connectivity/background execution matter. No
+  profitability or hard minimum balance is guaranteed. Smart mode does not
+  substitute spot prices or make real orders.
+
+Official public endpoints: [WebSocket subscriptions](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/websocket/subscriptions),
+[rate limits](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/rate-limits-and-user-limits).

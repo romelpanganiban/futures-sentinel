@@ -134,15 +134,17 @@ def list_public_markets(feed):
         symbols=parse_coins_catalog(data)
     elif feed=="mexc":
         symbols=parse_mexc_catalog(public_json("/api/v1/contract/detail"))
+    elif feed=="hyperliquid":
+        symbols=parse_hyperliquid_catalog(hyperliquid_info({"type":"meta"}))
     else:raise ValueError("Market listing not supported for this feed")
-    if not symbols:raise ValueError("No active USDT markets returned")
+    if not symbols:raise ValueError("No active markets returned")
     return symbols
 
 class MarketCatalog:
     """Session-only listing cache. Unknown/stale suggestions are clearly labeled."""
     def __init__(self,feed):
         self.feed=feed
-        self.symbols=list(STARTER_SYMBOLS)
+        self.symbols=list(HL_STARTERS if feed=="hyperliquid" else STARTER_SYMBOLS)
         self.last_attempt=None
         self.last_success=None
         self.error=None
@@ -161,3 +163,105 @@ class MarketCatalog:
     def status(self):
         return {"symbols":self.symbols,"verified":self.last_success is not None and self.error is None,
                 "last_success":self.last_success,"error":self.error}
+
+# Independent public perpetual market data. These POSTs query information only;
+# no wallet, credentials, signing, private account or order endpoint is used.
+HYPERLIQUID_INFO="https://api.hyperliquid.xyz/info"
+HL_SYMBOL_PATTERN=r"[A-Za-z0-9]{2,20}_PERP"
+HL_STARTERS=["BTC_PERP","ETH_PERP","SOL_PERP","STRK_PERP","INIT_PERP","ZEC_PERP"]
+
+def valid_feed_symbol(feed,symbol):
+    pattern=HL_SYMBOL_PATTERN if feed=="hyperliquid" else r"[A-Z0-9]{2,20}_USDT"
+    return isinstance(symbol,str) and re.fullmatch(pattern,symbol) is not None
+
+def hyperliquid_info(payload):
+    if payload.get("type") not in ("meta","metaAndAssetCtxs","candleSnapshot"):
+        raise ValueError("Only public perpetual market-data queries are allowed.")
+    req=Request(HYPERLIQUID_INFO,data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type":"application/json","Accept":"application/json","User-Agent":"FuturesSentinel/0.4"})
+    with urlopen(req,timeout=12) as response:return json.load(response)
+
+def parse_hyperliquid_catalog(data):
+    if not isinstance(data,dict) or not isinstance(data.get("universe"),list):
+        raise ValueError("Invalid perpetual market catalog")
+    symbols=set()
+    for item in data["universe"]:
+        if not isinstance(item,dict) or item.get("isDelisted") is True:continue
+        name=item.get("name")
+        if isinstance(name,str) and valid_feed_symbol("hyperliquid",name+"_PERP"):
+            symbols.add(name+"_PERP")
+    return sorted(symbols)
+
+def parse_hyperliquid_candles(rows,coin,now,interval="15m"):
+    seconds={"5m":300,"15m":900}.get(interval)
+    if seconds is None or not isinstance(rows,list):raise ValueError("Invalid perpetual candle response")
+    bars=[]
+    for row in rows:
+        if not isinstance(row,dict) or row.get("s")!=coin or row.get("i")!=interval:
+            raise ValueError("Candle symbol or interval mismatch")
+        opened,closed=row.get("t"),row.get("T")
+        if type(opened) is not int or type(closed) is not int or opened%(seconds*1000) or closed!=opened+seconds*1000-1:
+            raise ValueError("Misaligned perpetual candle timestamps")
+        c=Candle(opened//1000,*(float(row[k]) for k in ("o","h","l","c","v")))
+        if not c.valid():raise ValueError("Invalid perpetual candle")
+        if c.time+seconds<=now:bars.append(c)
+    bars.sort(key=lambda c:c.time)
+    if len({c.time for c in bars})!=len(bars):raise ValueError("Duplicate perpetual candle")
+    return bars
+
+def hyperliquid_candles(symbol,last=0,now=None,interval="15m"):
+    if not valid_feed_symbol("hyperliquid",symbol):raise ValueError("Expected a perpetual symbol, e.g. STRK_PERP.")
+    seconds={"5m":300,"15m":900}.get(interval)
+    if seconds is None:raise ValueError("Unsupported perpetual interval")
+    now=int(time.time()) if now is None else now
+    end=now//seconds*seconds
+    initial=720 if interval=="5m" else 85
+    start=last+seconds if last else end-seconds*initial
+    # Recheck the last completed candle between candle closes for feed health.
+    if start>=end:start=end-seconds
+    if end-start>seconds*980:raise RuntimeError("Data gap exceeds recoverable window; halt and review")
+    coin=symbol.removesuffix("_PERP")
+    rows=hyperliquid_info({"type":"candleSnapshot","req":{"coin":coin,"interval":interval,
+                             "startTime":start*1000,"endTime":end*1000-1}})
+    bars=parse_hyperliquid_candles(rows,coin,now,interval)
+    if not bars or bars[-1].time!=end-seconds:raise RuntimeError("Latest completed perpetual candle unavailable")
+    return [c for c in bars if c.time>last]
+
+def parse_hyperliquid_reference(data):
+    if not isinstance(data,list) or len(data)!=2 or not isinstance(data[0],dict):
+        raise ValueError("Invalid perpetual reference response")
+    universe,ctxs=data[0].get("universe"),data[1]
+    if not isinstance(universe,list) or not isinstance(ctxs,list) or len(universe)!=len(ctxs):
+        raise ValueError("Mismatched perpetual context arrays")
+    result={}
+    for item,ctx in zip(universe,ctxs):
+        if not isinstance(item,dict) or not isinstance(ctx,dict) or item.get("isDelisted") is True:continue
+        name=item.get("name")
+        if not isinstance(name,str) or not valid_feed_symbol("hyperliquid",name+"_PERP"):continue
+        try:
+            mark,oracle,funding=(float(ctx[k]) for k in ("markPx","oraclePx","funding"))
+            if not all(math.isfinite(v) for v in (mark,oracle,funding)) or mark<=0 or oracle<=0:continue
+            result[name+"_PERP"]={"mark":mark,"oracle":oracle,"funding":funding}
+        except (TypeError,ValueError,KeyError):continue
+    if not result:raise ValueError("No valid perpetual reference prices")
+    return result
+
+class HyperliquidReference:
+    """Read-only current mark/oracle/funding; never used to fabricate fills."""
+    def __init__(self):
+        self.rows={};self.last_attempt=None;self.last_success=None;self.error=None
+
+    def refresh(self,now=None):
+        now=int(time.time()) if now is None else now
+        if self.last_attempt is not None and now-self.last_attempt<60:return
+        self.last_attempt=now
+        try:
+            self.rows=parse_hyperliquid_reference(hyperliquid_info({"type":"metaAndAssetCtxs"}))
+            self.last_success=now;self.error=None
+        except Exception as exc:self.error=describe_feed_error(exc)
+
+    def status(self,symbols):
+        fresh=self.last_success is not None and self.error is None and int(time.time())-self.last_success<=120
+        return {"time":self.last_success,"fresh":fresh,"error":self.error,
+                "markets":{s:self.rows[s] for s in symbols if fresh and s in self.rows},
+                "funding_in_pnl":False,"mark_triggers_stops":False}

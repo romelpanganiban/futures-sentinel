@@ -80,3 +80,21 @@ The scanner evaluates eligible markets with independent histories but only one s
 An equity-floor breach on valid completed-candle data closes the simulated position, clears pending entries and locks entries across all symbols, including after restart. To resume, review the loss, explicitly acknowledge the halt and lower or disable the floor, save, then press Start separately. Fees/gaps/missing data or device downtime can lead to larger losses; the floor is not a guaranteed balance. Fixed risk and daily caps are retained. The bot does not trade real funds.
 
 To return to your prior single-symbol state stop the scanner when flat and launch the old command without BOT_SCANNER=1. Do not delete state files. See [README](README.md#multi-coin-watchlist-and-account-equity-protection-paper-only) for the full behavior.
+
+
+## Hyperliquid perpetual futures data (no spot fallback)
+
+The phone metadata check confirmed STRK, INIT and ZEC in Hyperliquid's perpetual catalog. Update this feature branch, then run the bot with the old account paused/flat and stopped:
+```sh
+cd ~/futures-sentinel
+git pull --ff-only
+BOT_SCANNER=1 MARKET_FEED=hyperliquid BOT_STRATEGY=multi python phone.py
+```
+
+Optional direct completed-candle test before launching the worker:
+```sh
+python -c "from market import hyperliquid_candles; print({s:len(hyperliquid_candles(s,interval='5m')) for s in ('STRK_PERP','INIT_PERP','ZEC_PERP')})"
+```
+A positive count for each symbol confirms actual retrieval; a missing or invalid candle must not be traded. Login at http://127.0.0.1:8080. It starts with STRK, INIT and ZEC perpetuals in the watchlist; use Add a market to change the list. The standalone Hyperliquid paper wallet starts at 100 virtual USDC; your former Coins.ph USDT account is preserved. Set the desired balance, 2:1/3:1 ratio and equity floor again in the new account. Start only after valid data checks. It still uses one shared wallet and only one position at a time.
+
+Market data is real perpetual trade-price candles, not MEXC prices or spot fallback. Current mark, oracle and hourly funding are displayed with timestamps when available, for reference only: funding payments are not yet charged and stops are not mark-triggered. Actual funding-event accounting, liquidation, real fees and venue-specific execution remain to be modeled. Read-only queries only, no key/wallet, no real orders. Use public data only where permitted. See [README](README.md#hyperliquid-perpetual-futures-paper-data-android-and-windows).

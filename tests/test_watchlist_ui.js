@@ -69,4 +69,15 @@ assert.equal(nodes['smart-summary'].hidden,false);
 assert.match(nodes['watchlist-count'].textContent,/35 eligible.*52 discovered/);
 assert.match(nodes['smart-progress'].children[0].children[1].textContent,/25 \/ 35/);
 assert.equal(nodes['market-view'].value,'INIT_PERP');
+state.feed='mexc';state.wallet_currency='USDT';state.price_unit='USDT';
+state.watchlist=['STRK_USDT','BTC_USDT'];state.focus_symbol='STRK_USDT';
+state.market_details={STRK_USDT:{signal:'HOLD',latest:null,candle:{close:.05}},BTC_USDT:{signal:'HOLD',latest:null,candle:{close:47000}}};
+state.smart_scan={discovered:520,eligible:510,checked:80,warmed:60,current:20,batch:36,min_volume:250000,connected:true,
+  quote_interval_seconds:2,quote_checks:25,exit_checks:5,last_depth_latency:.5,modeled_taker_fee:.0008,history_limit_markets:512};
+vm.runInContext('renderSettings(fixture)',ctx);
+const displayed=nodes['smart-progress'].children.map(row=>row.children.map(n=>n.textContent).join(' ')).join(' ');
+assert.match(displayed,/2 s \+ network latency/);
+assert.match(displayed,/0.080% \/ side/);
+assert.match(displayed,/Funding Excluded from simulated P&L/);
+assert.match(nodes['smart-note'].textContent,/complete current coverage is not guaranteed/);
 console.log('Watchlist UI event harness passed: add/remove draft, poll persistence, selected market view, edit lock, perpetual reference, price units and smart coverage.');

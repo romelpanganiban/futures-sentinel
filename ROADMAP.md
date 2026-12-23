@@ -2,7 +2,7 @@
 
 **Purpose:** A personal, self-hosted AI-assisted trading research bot. Develop and validate it with paper trading first. Real execution remains intentionally locked until all readiness gates are met.
 
-**Last updated:** 2026-12-22  
+**Last updated:** 2026-12-23  
 **Current release:** v0.1 (paper-only)  
 **Source of truth:** This is a planning document, not a statement of proven trading performance. Implementation status reflects the repository and documentation; successful real-market operation and profitability still require independent testing.
 
@@ -17,7 +17,10 @@
 | AI trade reviewer | Optional (off by default) | Numeric-feature veto only; cannot place orders, set size or override risk. No proof of improved returns. |
 | Windows login | Improvement needed | Windows uses browser Basic authentication; Android has a dedicated session-based login page. Repeated Windows 401s have been reported; exact cause is unconfirmed. |
 | STRK/USDT and additional market feeds | Planned / partial | Single-symbol STRK baseline via the existing MEXC connector is conditional on permitted public-data access and successful feed validation. Multi-timeframe STRK requires a supported data source. |
-| Multiple-coin scanner | Planned | Configurable watchlist, independent symbol data and strategy state, bounded aggregate paper exposure. |
+| Multiple-coin scanner | Implemented for paper testing | Opt-in shared wallet, 1–10 user-configured markets, independent closed-candle histories, rank simultaneous passing signals by relative volume, one position/queued entry. Device/feed validation pending. |
+| Configurable reward:risk | Implemented for paper testing | 2:1 or 3:1 gross target distance, persisted per account; compare net outcomes after modeled fees/slippage. |
+| Account equity protection | Implemented for paper testing | Optional absolute equity floor (e.g. 80 USDT on 100), close simulated exposure on valid candles, cancel candidates and persist halt until manual review. Gap/availability limitations apply. |
+| Additional risk protections | Planned | Consecutive-loss cutoff, trailing equity floor, configurable daily limits within existing safety bounds. |
 | News and sentiment analysis | Planned | Timestamped, attributed, deduplicated sources; uncertain data must not override risk controls. |
 | Telegram notifications | Planned | Optional alerts/reports; keep trading decisions local and secrets private. |
 | Read-only exchange account integration | Pending | Authenticated balance, positions and order reconciliation; no order or withdrawal permission. |
@@ -43,8 +46,10 @@
 ### Phase 2 — Expand paper analysis and watchlist
 
 - [ ] Generalize the multi-timeframe strategy to a suitable market data provider; retain complete 5m candles, 15m setup/ATR, and 1h trend confirmation.
-- [ ] Add a configurable multi-coin scanner (initial research watchlist: BTC/USDT and STRK/USDT where data is available). Preserve individual symbol state and display entry filters and HOLD reasons.
-- [ ] Add portfolio-wide paper limits, correlation/exposure considerations and safeguards against duplicate or excessive simultaneous entries.
+- [x] Implement opt-in 1–10 market watchlist and independent analysis on supported data, with scan status, filter counts and HOLD/error reasons. Initial list is BTC/USDT; owner selects additional supported pairs. Device validation remains open.
+- [x] Implement one pending candidate or position per active watchlist account, shared risk budget, account-specific gross target ratio (2:1/3:1) and optional absolute equity floor with persistent stop and explicit manual review.
+- [ ] Validate watchlist, ratio change, capital floor halt, account switching, restart, gaps and partial provider failures on both owner devices; compare 2:1 and 3:1 separately using net P&L and drawdown after costs.
+- [ ] Research additional correlation/exposure limits, consecutive-loss cutoff and trailing equity protection. The existing 1% per-trade, 3% daily realized loss, and 2x leverage caps remain fixed.
 - [ ] Improve research simulation: funding, maintenance margin/liquidation assumptions, contract size and tick rounding, realistic spreads/slippage, order latency, partial fills, candle completion, gaps and restart behavior.
 - [ ] Add historical and forward paper reports, separated by strategy, symbol and data source. Track fees, funding, number of trades, win rate, net P&L, profit factor, expectancy and maximum drawdown.
 - [ ] Evaluate an initial sample of at least 50–100 completed out-of-sample paper trades across market conditions; extend testing when the sample is inconclusive. Win rate alone is not a readiness gate.
@@ -96,6 +101,10 @@ Live order submission is a separate future decision. Do not remove the current l
 ## Paper-account implementation checkpoint
 
 The custom-balance/account feature is implemented in this change and passed 36 automated tests in the development environment, including new migration, account-switching, risk, API authorization, restart and process-lock tests. Windows/Android device-level dashboard testing and owner review remain required; do not mark the broader Phase 1 complete until validated. The old Windows Basic-auth behavior is unchanged by this feature.
+
+## Watchlist and equity protection checkpoint
+
+The shared-wallet scanner, dashboard watchlist editor, 2:1/3:1 setting and optional minimum-equity stop are implemented for paper-only owner testing. The development suite passed 47 automated tests (36 prior tests plus 11 scanner/protection/API tests), and dashboard JavaScript syntax validation passed. Accounts remain isolated by feed and strategy, and the scanner uses a new scope instead of replacing old histories. Signals require the original closed-candle filters; relative volume ranking is an experimental heuristic. The account equity stop is evaluated from valid candle data, not a live exchange order or guaranteed balance; gaps and outages can exceed the limit. No additional data provider or live trading was added.
 
 ## Immediate next task
 

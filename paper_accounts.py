@@ -108,7 +108,7 @@ class PaperAccounts:
         if isinstance(balance, bool) or not isinstance(balance, (int, float)):
             raise AccountError("Starting balance must be a number.")
         if not (0 < balance <= 1_000_000) or not math.isfinite(balance):
-            raise AccountError("Starting balance must be greater than 0 and at most 1,000,000 USDT.")
+            raise AccountError("Starting balance must be greater than 0 and at most 1,000,000 virtual currency units.")
         return name.strip(), float(balance)
 
     def reload(self):

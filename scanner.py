@@ -4,31 +4,33 @@ from dataclasses import asdict
 import re
 from engine import PaperEngine, day_at
 from multi import MultiTimeframeEngine
-from market import describe_feed_error
+from market import describe_feed_error, valid_feed_symbol
 
 MAX_WATCHLIST=10
 
-def validate_watchlist(symbols):
+def validate_watchlist(symbols,feed="coins"):
     if not isinstance(symbols,list) or not 1<=len(symbols)<=MAX_WATCHLIST:
-        raise ValueError("Enter 1–10 unique USDT symbols.")
-    if any(not isinstance(x,str) or not re.fullmatch(r"[A-Z0-9]{2,20}_USDT",x) for x in symbols):
-        raise ValueError("Use symbols such as BTC_USDT, ETH_USDT.")
+        raise ValueError("Enter 1–10 unique market symbols.")
+    if any(not valid_feed_symbol(feed,x) for x in symbols):
+        raise ValueError("Use symbols such as BTC_PERP, ETH_PERP." if feed=="hyperliquid" else "Use symbols such as BTC_USDT, ETH_USDT.")
     if len(set(symbols))!=len(symbols):raise ValueError("Remove duplicate symbols.")
     return list(symbols)
 
 class WatchlistMixin:
     scanner_enabled=True
+    symbol_feed="coins"
+    default_watchlist=("BTC_USDT",)
 
     def __init__(self,rules=None,state=None):
         if rules is None:
             from engine import Rules
             rules=Rules()
         super().__init__(rules,state)
-        self.s.setdefault("watchlist",["BTC_USDT"])
+        self.s.setdefault("watchlist",list(self.default_watchlist))
         self.s.setdefault("markets",{})
         self.s.setdefault("focus_symbol",self.s["watchlist"][0])
         self.s.setdefault("scan_rows",[])
-        validate_watchlist(self.s["watchlist"])
+        validate_watchlist(self.s["watchlist"],self.symbol_feed)
         for symbol in self.s["watchlist"]:
             self.s["markets"].setdefault(symbol,{"history":[],"consumed":None})
         if any(p and p.get("symbol") not in self.s["watchlist"] for p in (self.s["position"],self.s["pending"])):
@@ -37,7 +39,7 @@ class WatchlistMixin:
     def configure_watchlist(self,symbols):
         if not self.s["paused"] or self.s["position"] or self.s["pending"]:
             raise ValueError("Pause entries and wait until flat before editing the watchlist.")
-        symbols=validate_watchlist(symbols)
+        symbols=validate_watchlist(symbols,self.symbol_feed)
         self.s["markets"]={x:self.s["markets"].get(x,{"history":[],"consumed":None}) for x in symbols}
         self.s["watchlist"]=symbols
         self.s["scan_rows"]=[]
@@ -94,6 +96,30 @@ class BaselineWatchlist(WatchlistMixin,PaperEngine):
 
 class MultiWatchlist(WatchlistMixin,MultiTimeframeEngine):
     pass
+
+
+class HyperliquidPaperEngine(PaperEngine):
+    wallet_currency="USDC"
+
+class HyperliquidMultiEngine(MultiTimeframeEngine):
+    wallet_currency="USDC"
+
+class HyperliquidBaselineWatchlist(BaselineWatchlist):
+    wallet_currency="USDC"
+    symbol_feed="hyperliquid"
+    default_watchlist=("STRK_PERP","INIT_PERP","ZEC_PERP")
+
+class HyperliquidMultiWatchlist(MultiWatchlist):
+    wallet_currency="USDC"
+    symbol_feed="hyperliquid"
+    default_watchlist=("STRK_PERP","INIT_PERP","ZEC_PERP")
+
+def select_engine(feed,strategy,scanner):
+    if feed=="hyperliquid":
+        if scanner:return HyperliquidMultiWatchlist if strategy=="multi" else HyperliquidBaselineWatchlist
+        return HyperliquidMultiEngine if strategy=="multi" else HyperliquidPaperEngine
+    if scanner:return MultiWatchlist if strategy=="multi" else BaselineWatchlist
+    return MultiTimeframeEngine if strategy=="multi" else PaperEngine
 
 
 def _validated_fetch(fetch,symbol,last,now,seconds):

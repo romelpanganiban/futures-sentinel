@@ -228,3 +228,12 @@ until a valid sufficiently liquid quote arrives. It cannot guarantee a floor
 through outages or gaps. Do not restart an older revision while the portfolio
 has open positions. Funding and liquidation are not modeled; no real funds
 or orders are connected.
+
+### Manually close MEXC smart paper positions
+
+In the updated dashboard, choose **Close all paper positions** in Paper risk
+protection, or close a specific symbol under Open paper positions, and
+confirm. New entries pause and the exit request persists. Keep Termux
+running and wait for a valid sufficiently liquid quote to complete each
+simulated exit. Only after all positions close can you edit risk settings
+or change paper accounts. No real exchange order is sent.

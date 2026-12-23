@@ -9,7 +9,7 @@ from engine import PaperEngine
 from scanner import select_engine, poll_watchlist
 from smart import SmartEngine, SmartRunner, MIN_VOLUME
 from mexc_smart import MexcSmartRunner
-from portfolio import MexcPortfolioEngine, MexcPortfolioRunner
+from portfolio import MexcPortfolioEngine, MexcPortfolioRunner, request_paper_close
 from paper_alerts import make_alert_worker
 from market import demo_candle, DEMO_START, mexc_candles, coins_candles, describe_feed_error, MarketCatalog, hyperliquid_candles, HyperliquidReference, valid_feed_symbol
 from advisor import make_review
@@ -225,6 +225,15 @@ def configure_risk(body:dict):
         if isinstance(runner,MexcSmartRunner):runner.cancel_recovery()
         save()
         return {"ok":True,"mode":"PAPER"}
+
+@app.post("/api/paper/close",dependencies=[Depends(require),Depends(action_guard)])
+def close_positions(body:dict):
+    with LOCK:
+        try:result=request_paper_close(engine,accounts.active_id,body,time.time())
+        except AccountError as exc:raise HTTPException(exc.status,str(exc))
+        if isinstance(runner,MexcSmartRunner):runner.cancel_recovery()
+        save()
+        return result
 
 @app.post("/api/paper/watchlist",dependencies=[Depends(require),Depends(action_guard)])
 def configure_watchlist(body:dict):

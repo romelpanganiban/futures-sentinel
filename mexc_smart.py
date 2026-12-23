@@ -413,7 +413,7 @@ class MexcSmartRunner(SmartRunner):
             return self.ws_error or "MEXC order-book polling has not delivered a recent valid snapshot."
         p = self.get_engine().s["position"]
         if p and p.get("exit_requested"):
-            return "Paper exit triggered but not yet filled; waiting for sufficient displayed liquidity."
+            return "Paper exit requested; awaiting a valid quote and sufficient displayed liquidity."
         return super().error(now)
 
     def _poll_once(self):

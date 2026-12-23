@@ -98,3 +98,42 @@ python -c "from market import hyperliquid_candles; print({s:len(hyperliquid_cand
 A positive count for each symbol confirms actual retrieval; a missing or invalid candle must not be traded. Login at http://127.0.0.1:8080. It starts with STRK, INIT and ZEC perpetuals in the watchlist; use Add a market to change the list. The standalone Hyperliquid paper wallet starts at 100 virtual USDC; your former Coins.ph USDT account is preserved. Set the desired balance, 2:1/3:1 ratio and equity floor again in the new account. Start only after valid data checks. It still uses one shared wallet and only one position at a time.
 
 Market data is real perpetual trade-price candles, not MEXC prices or spot fallback. Current mark, oracle and hourly funding are displayed with timestamps when available, for reference only: funding payments are not yet charged and stops are not mark-triggered. Actual funding-event accounting, liquidation, real fees and venue-specific execution remain to be modeled. Read-only queries only, no key/wallet, no real orders. Use public data only where permitted. See [README](README.md#hyperliquid-perpetual-futures-paper-data-android-and-windows).
+
+## Smart scanner (automatic perpetual discovery + independent live exits)
+
+Use this optional mode instead of manually adding up to 10 coins. First pause
+the previous paper bot, wait until flat, and stop it with Ctrl+C. Update the
+branch and install the one additional WebSocket dependency:
+
+```bash
+cd ~/futures-sentinel
+git pull --ff-only
+python -m pip install websocket-client
+BOT_SCANNER=1 BOT_SMART=1 MARKET_FEED=hyperliquid BOT_STRATEGY=multi python phone.py
+```
+
+Open http://127.0.0.1:8080, username `owner`, with the dashboard password you
+choose (16+ characters). Keep Termux running and internet connected. Smart mode
+uses a new isolated paper wallet starting at 100 virtual USDC; existing
+watchlist accounts are unchanged. Set the desired 2:1/3:1 ratio and minimum
+equity (e.g. 80 for a 100 virtual account) again. Wait for both a successful
+candle scan and a connected quote stream, then explicitly Start paper bot.
+
+The scanner discovers the supported native perpetual catalog and screens by
+24h turnover of at least 250,000 USD; to include every supported active perp
+with valid volume metadata, optionally set `BOT_SMART_MIN_VOLUME=0` in the launch
+command. Markets are analyzed in bounded rotating batches, not all at once.
+Initial history loading may take several minutes or longer; watch the
+discovered / eligible / checked / warmed / current coverage counters. Current
+market analysis is based on closed 5m, 15m and 1h candles. One pending candidate
+or open trade shares one paper balance. A separate BBO WebSocket evaluates
+entries/exits, net estimated P&L and equity floor on fresh quotes, not on the
+next candle. It monitors only the queued or held symbol; the scanner uses
+bounded public REST requests for candles. Internet stalls or Android
+background restrictions can delay or miss events; reconnect uses the next
+current quote, not fabricated historical fills. Stale data pauses new entries.
+No real money or exchange account is connected.
+
+To return to the old custom watchlist, first pause and wait until flat, then
+Ctrl+C and launch the earlier command without `BOT_SMART=1`. The prior wallet
+and history remain available. No need to delete any state files.

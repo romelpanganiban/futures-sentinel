@@ -8,7 +8,8 @@ from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from engine import PaperEngine
 from scanner import select_engine, poll_watchlist
 from smart import SmartEngine, SmartRunner, MIN_VOLUME
-from mexc_smart import MexcSmartEngine, MexcSmartRunner
+from mexc_smart import MexcSmartRunner
+from portfolio import MexcPortfolioEngine, MexcPortfolioRunner
 from paper_alerts import make_alert_worker
 from market import demo_candle, DEMO_START, mexc_candles, coins_candles, describe_feed_error, MarketCatalog, hyperliquid_candles, HyperliquidReference, valid_feed_symbol
 from advisor import make_review
@@ -36,7 +37,7 @@ if SMART and MODE=="hyperliquid":
 catalog=MarketCatalog(MODE) if SCANNER and not SMART else None
 reference=HyperliquidReference() if MODE=="hyperliquid" and not SMART else None
 if SCANNER and MODE=="demo":raise RuntimeError("Watchlist requires a real public data feed.")
-ENGINE=(MexcSmartEngine if MODE=="mexc" else SmartEngine) if SMART else select_engine(MODE,STRATEGY,SCANNER)
+ENGINE=(MexcPortfolioEngine if MODE=="mexc" else SmartEngine) if SMART else select_engine(MODE,STRATEGY,SCANNER)
 SECONDS=ENGINE.bar_seconds
 STATE=scope_path(os.getenv("BOT_STATE_DIR",str(ROOT/"state")),MODE,SYMBOL,STRATEGY,"smart" if SMART else SCANNER)
 REVIEW=make_review()
@@ -50,7 +51,7 @@ activity=FeedActivity(candle_minutes=SECONDS//60)
 def save():
     accounts.save()
 
-runner=(MexcSmartRunner if MODE=="mexc" else SmartRunner)(LOCK,lambda:engine,save,REVIEW,float(os.getenv("BOT_SMART_MIN_VOLUME",str(MIN_VOLUME))),
+runner=(MexcPortfolioRunner if MODE=="mexc" else SmartRunner)(LOCK,lambda:engine,save,REVIEW,float(os.getenv("BOT_SMART_MIN_VOLUME",str(MIN_VOLUME))),
     **({"auto_recover":os.getenv("BOT_AUTO_RECOVER","0")=="1"} if MODE=="mexc" else {})) if SMART else None
 alerts=None
 
@@ -214,9 +215,12 @@ def select_account(body:dict):
 @app.post("/api/paper/risk",dependencies=[Depends(require),Depends(action_guard)])
 def configure_risk(body:dict):
     with LOCK:
-        if set(body)!={"expected_id","reward_risk","equity_floor","acknowledge"}:raise HTTPException(400,"Invalid risk fields")
+        keys={"expected_id","reward_risk","equity_floor","acknowledge"}
+        portfolio=isinstance(engine,MexcPortfolioEngine) and set(body)==keys|{"max_positions"}
+        if set(body)!=keys and not portfolio:raise HTTPException(400,"Invalid risk fields")
         if body["expected_id"]!=accounts.active_id:raise HTTPException(409,"Active account changed")
-        try:engine.configure_risk(body["reward_risk"],body["equity_floor"],body["acknowledge"])
+        try:engine.configure_risk(body["reward_risk"],body["equity_floor"],body["acknowledge"],
+                                  **({"max_positions":body["max_positions"]} if portfolio else {}))
         except ValueError as exc:raise HTTPException(409,str(exc))
         if isinstance(runner,MexcSmartRunner):runner.cancel_recovery()
         save()

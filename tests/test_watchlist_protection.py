@@ -110,6 +110,64 @@ class ScannerTests(unittest.TestCase):
             self.assertIsNone(e.s["pending"])
             self.assertLess(abs(e.equity()-100),1)
 
+    def test_sequential_long_then_short_same_wallet(self):
+        e=BaselineWatchlist();e.configure_watchlist(["BTC_USDT","ETH_USDT"])
+        expected=T
+        btc=100
+        def fetch(sym,last,now):
+            price=btc if sym=="BTC_USDT" else 10
+            volume=400 if sym=="BTC_USDT" else 200
+            return [candle(expected,price,volume)] if last<expected else []
+        def analyze(analyzer):
+            f,checks,meta=feature_fixture(analyzer)
+            if f and f["price"]<50:
+                f["side"]="SHORT"
+                checks=[{"name":"fixture passes","long":False,"short":True}]
+            return f,checks,meta
+        with patch.object(PaperEngine,"analyze",analyze):
+            poll_watchlist(e,fetch,expected+900);e.pause(False)
+            expected+=900;poll_watchlist(e,fetch,expected+900)
+            self.assertEqual(e.s["pending"]["symbol"],"BTC_USDT")
+            expected+=900;poll_watchlist(e,fetch,expected+900)
+            self.assertEqual(e.s["position"]["side"],"LONG")
+            self.assertEqual(e.s["position"]["symbol"],"BTC_USDT")
+            self.assertIsNone(e.s["pending"])
+            # Other market is passing but still cannot open while BTC is held.
+            self.assertEqual(e.status()["market_details"]["ETH_USDT"]["signal"],"SHORT")
+            self.assertEqual(e.s["trades"],[])
+            btc=105;expected+=900;poll_watchlist(e,fetch,expected+900)
+            self.assertIsNone(e.s["position"])
+            self.assertEqual(e.s["trades"][0]["symbol"],"BTC_USDT")
+            self.assertGreater(e.s["balance"],100)
+            self.assertEqual(e.s["pending"]["symbol"],"ETH_USDT")
+            self.assertEqual(e.s["pending"]["side"],"SHORT")
+            realized=e.s["balance"]
+            expected+=900;poll_watchlist(e,fetch,expected+900)
+            self.assertEqual(e.s["position"]["symbol"],"ETH_USDT")
+            self.assertEqual(e.s["position"]["side"],"SHORT")
+            self.assertIsNone(e.s["pending"])
+            self.assertLess(e.s["balance"],realized) # same wallet, entry fee deducted
+            self.assertGreater(e.s["balance"],100)
+            self.assertEqual(len(e.s["trades"]),1)
+
+    def test_handoff_requires_fresh_still_passing_signal(self):
+        e=BaselineWatchlist();e.configure_watchlist(["BTC_USDT","ETH_USDT"])
+        expected=T;btc=100;holding=False
+        def fetch(sym,last,now):
+            return [candle(expected,btc if sym=="BTC_USDT" else 10,400 if sym=="BTC_USDT" else 200)]
+        def analyze(analyzer):
+            f,checks,meta=feature_fixture(analyzer)
+            if f and holding:f["side"]="HOLD"
+            return f,checks,meta
+        with patch.object(PaperEngine,"analyze",analyze):
+            poll_watchlist(e,fetch,expected+900);e.pause(False)
+            expected+=900;poll_watchlist(e,fetch,expected+900)
+            expected+=900;poll_watchlist(e,fetch,expected+900)
+            self.assertIsNotNone(e.s["position"])
+            holding=True;btc=105;expected+=900;poll_watchlist(e,fetch,expected+900)
+            self.assertIsNone(e.s["position"]);self.assertIsNone(e.s["pending"])
+            self.assertEqual(len(e.s["trades"]),1)
+
     def test_skip_unavailable_and_stale_market(self):
         e=BaselineWatchlist();e.configure_watchlist(["BTC_USDT","INIT_USDT"])
         expected=T
@@ -211,5 +269,45 @@ class SettingsAPITests(unittest.TestCase):
             finally:
                 sys.modules.pop("app",None)
                 if previous is not None:sys.modules["app"]=previous
+
+class CatalogTests(unittest.TestCase):
+    def test_coins_spot_list_filters(self):
+        from market import parse_coins_catalog
+        def row(base,quote="USDT",status="TRADING"):
+            return {"baseAsset":base,"quoteAsset":quote,"status":status,"symbol":base+quote}
+        self.assertEqual(parse_coins_catalog({"symbols":[row("BTC"),row("ETH"),row("BTC"),
+            row("STRK","PHP"),row("INIT",status="BREAK"),row("../bad")]}),["BTC_USDT","ETH_USDT"])
+        with self.assertRaises(ValueError):parse_coins_catalog({})
+
+    def test_mexc_perpetual_list_filters(self):
+        from market import parse_mexc_catalog
+        def row(symbol,**extra):
+            return dict({"symbol":symbol,"state":0,"futureType":1,"quoteCoin":"USDT","settleCoin":"USDT"},**extra)
+        self.assertEqual(parse_mexc_catalog([row("STRK_USDT"),row("INIT_USDT"),row("ZEC_USDT",state=4),
+            row("BTC_USDT",futureType=2),row("ETH_USDT",isHidden=True)]),["INIT_USDT","STRK_USDT"])
+
+    def test_phone_listing_failure_does_not_pause_healthy_candles(self):
+        with tempfile.TemporaryDirectory() as root:
+            b=PhoneBot("coins",state_dir=root,scanner=True)
+            end=T+900
+            with patch("phone.time.time",return_value=end), patch("phone.coins_candles",return_value=[candle(T)]), patch("market.list_public_markets",side_effect=OSError("fixture")):
+                b.tick()
+            self.assertIsNone(b.error)
+            self.assertFalse(b.status()["market_catalog"]["verified"])
+            self.assertEqual(b.control("resume"),200)
+
+    def test_catalog_cache_failure_is_not_candle_failure(self):
+        from market import MarketCatalog
+        c=MarketCatalog("coins")
+        self.assertFalse(c.status()["verified"])
+        with patch("market.list_public_markets",return_value=["BTC_USDT","ETH_USDT"]) as fetch:
+            c.refresh(T);c.refresh(T+299)
+            self.assertEqual(fetch.call_count,1)
+        self.assertTrue(c.status()["verified"])
+        with patch("market.list_public_markets",side_effect=OSError("fixture")):
+            c.refresh(T+300)
+        self.assertFalse(c.status()["verified"])
+        self.assertEqual(c.status()["symbols"],["BTC_USDT","ETH_USDT"])
+        self.assertIsNotNone(c.status()["error"])
 
 if __name__=="__main__":unittest.main()

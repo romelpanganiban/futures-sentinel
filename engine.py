@@ -2,6 +2,7 @@
 from dataclasses import dataclass, asdict, replace
 from datetime import datetime, timezone
 import math
+from decimal import Decimal, ROUND_DOWN
 
 @dataclass(frozen=True)
 class Candle:
@@ -168,7 +169,7 @@ class PaperEngine:
         price=price or self.s["history"][-1]["close"]
         return self.s["balance"]+p["direction"]*p["qty"]*(price-p["entry"])-p["qty"]*price*self.r.fee
 
-    def _open(self,c,signal,max_qty=None):
+    def _open(self,c,signal,max_qty=None,qty_step=None,min_qty=0):
         r=self.r; s=self.s; direction=1 if signal["side"]=="LONG" else -1
         entry=c.open*(1+direction*r.slippage)
         # Ignore large opening gaps from the signal; never chase stale signals.
@@ -186,7 +187,12 @@ class PaperEngine:
         unit_loss=abs(entry-stop_fill)+(entry+stop_fill)*r.fee
         qty=min(budget/unit_loss, s["balance"]*r.margin_fraction*r.leverage/entry)
         if max_qty is not None:qty=min(qty,max_qty)
-        if qty<=0 or qty*entry<1: return
+        # For contract markets, round DOWN to the permitted base-asset lot.
+        # The generic paper model keeps its original $1 research minimum.
+        if qty_step is not None:
+            step=Decimal(str(qty_step))
+            qty=float((Decimal(str(qty))/step).to_integral_value(rounding=ROUND_DOWN)*step)
+        if qty<=0 or qty<min_qty or qty*entry<1: return
         entry_fee=qty*entry*r.fee
         s["balance"]-=entry_fee
         s["day_pnl"]-=entry_fee

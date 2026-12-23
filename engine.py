@@ -168,7 +168,7 @@ class PaperEngine:
         price=price or self.s["history"][-1]["close"]
         return self.s["balance"]+p["direction"]*p["qty"]*(price-p["entry"])-p["qty"]*price*self.r.fee
 
-    def _open(self,c,signal):
+    def _open(self,c,signal,max_qty=None):
         r=self.r; s=self.s; direction=1 if signal["side"]=="LONG" else -1
         entry=c.open*(1+direction*r.slippage)
         # Ignore large opening gaps from the signal; never chase stale signals.
@@ -185,6 +185,7 @@ class PaperEngine:
         stop_fill=stop*(1-direction*r.slippage)
         unit_loss=abs(entry-stop_fill)+(entry+stop_fill)*r.fee
         qty=min(budget/unit_loss, s["balance"]*r.margin_fraction*r.leverage/entry)
+        if max_qty is not None:qty=min(qty,max_qty)
         if qty<=0 or qty*entry<1: return
         entry_fee=qty*entry*r.fee
         s["balance"]-=entry_fee

@@ -18,7 +18,7 @@ from multi import MultiTimeframeEngine
 from engine import PaperEngine
 from scanner import BaselineWatchlist, MultiWatchlist, poll_watchlist
 from paper_accounts import PaperAccounts, AccountError, scope_path, scope_lease
-from market import DEMO_START, demo_candle, mexc_candles, coins_candles, describe_feed_error
+from market import DEMO_START, demo_candle, mexc_candles, coins_candles, describe_feed_error, MarketCatalog
 
 ROOT = Path(__file__).resolve().parent
 
@@ -34,6 +34,7 @@ class PhoneBot:
         self.feed, self.symbol, self.review = feed, symbol, review
         self.strategy=strategy
         self.scanner=scanner
+        self.catalog=MarketCatalog(feed) if scanner else None
         if scanner and feed=="demo":raise ValueError("Watchlist requires a real public data feed.")
         engine_class=(MultiWatchlist if strategy=="multi" else BaselineWatchlist) if scanner else (MultiTimeframeEngine if strategy=="multi" else PaperEngine)
         self.seconds=engine_class.bar_seconds
@@ -101,6 +102,7 @@ class PhoneBot:
                     self.save()
                     if not self.error:self.last_poll=int(time.time())
                     self.activity.finish(processed,error=self.error)
+                    self.catalog.refresh()
                     return
                 if self.feed == "demo":
                     i = (last - DEMO_START) // 900 + 1 if last else 0
@@ -139,6 +141,7 @@ class PhoneBot:
                         error=self.error, ai_review=bool(self.review), last_poll=self.last_poll,
                         activity=self.activity.status(),server_time=int(time.time()),poll_interval=4 if self.feed=='demo' else 30)
             data.update(self.accounts.status_fields())
+            if self.catalog:data["market_catalog"]=self.catalog.status()
             return data
 
     def control(self, action, expected=None):

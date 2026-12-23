@@ -49,4 +49,16 @@ assert.equal(nodes['scan-indicators'].children[0].children[1].textContent,'100 U
 state.paused=false;vm.runInContext('renderSettings(fixture)',ctx);
 assert.equal(nodes['add-watchlist'].disabled,true);
 assert.equal(nodes['save-watchlist'].disabled,true);
-console.log('Watchlist UI event harness passed: add/remove draft, poll persistence, selected market view and edit lock.');
+state.paused=true;state.feed='hyperliquid';state.price_unit='USD';state.wallet_currency='USDC';
+state.watchlist=['STRK_PERP','INIT_PERP','ZEC_PERP'];state.focus_symbol='STRK_PERP';
+state.market_details={STRK_PERP:{signal:'HOLD',latest:null,candle:{close:.05}},INIT_PERP:{signal:'HOLD',latest:null,candle:{close:.25}},ZEC_PERP:{signal:'HOLD',latest:null,candle:{close:500}}};
+state.market_catalog={symbols:state.watchlist,verified:true};
+state.perpetual_reference={fresh:true,time:1000,markets:{INIT_PERP:{mark:.251,oracle:.249,funding:.00001}}};
+vm.runInContext('watchDirty=false;watchKey=null;renderSettings(fixture)',ctx);
+nodes['market-view'].value='INIT_PERP';nodes['market-view'].handlers.change();
+assert.equal(nodes['scan-indicators'].children[0].children[1].textContent,'0.25 USD');
+assert.equal(nodes['perp-reference'].hidden,false);
+assert.equal(nodes['perp-values'].children[0].children[1].textContent,'0.251 USD');
+assert.match(nodes['perp-reference-note'].textContent,/funding is not yet charged/);
+assert.equal(state.focus_symbol,'STRK_PERP');
+console.log('Watchlist UI event harness passed: add/remove draft, poll persistence, selected market view, edit lock, perpetual reference and price units.');

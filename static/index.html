@@ -12,12 +12,12 @@
 <header><div><h1>Futures Sentinel</h1><span id="feed" class="sub">Connecting…</span></div><span class="pill">PAPER ONLY</span></header>
 <section class="panel"><div class="topline"><div><span id="account-label" class="muted">Simulated account equity</span><div id="equity" class="big">—</div><div id="pnl">—</div></div><div id="runstate" class="pill">Connecting</div></div>
 <div class="metrics"><div class="metric"><span class="muted">Wallet</span><span id="balance" class="value">—</span></div><div class="metric"><span class="muted">Win rate</span><span id="win" class="value">—</span></div><div class="metric"><span class="muted">Closed trades</span><span id="trades" class="value">—</span></div><div class="metric"><span class="muted">Max drawdown</span><span id="dd" class="value">—</span></div></div>
-<canvas id="chart" aria-label="Simulated account equity chart"></canvas><div class="muted">Equity history (USDT) · last 500 candles</div></section>
+<canvas id="chart" aria-label="Simulated account equity chart"></canvas><div id="equity-unit" class="muted">Equity history (USDT) · last 500 candles</div></section>
 <section class="panel" aria-label="Paper account settings">
 <div class="topline"><h2>Paper accounts</h2><span id="active-account-tag" class="muted">Loading…</span></div>
 <form id="account-form" class="account-form">
 <label>Account name<input id="new-account-name" maxlength="64" placeholder="STRK research" required></label>
-<label>Starting balance (virtual USDT)<input id="new-account-balance" type="number" min="0.01" max="1000000" step="0.01" value="100" list="balance-presets" required><datalist id="balance-presets"><option value="100"><option value="500"><option value="1000"><option value="5000"></datalist></label>
+<label><span id="balance-unit">Starting balance (virtual USDT)</span><input id="new-account-balance" type="number" min="0.01" max="1000000" step="0.01" value="100" list="balance-presets" required><datalist id="balance-presets"><option value="100"><option value="500"><option value="1000"><option value="5000"></datalist></label>
 <button id="create-account" type="submit" class="primary" disabled>Create paper account</button>
 </form>
 <div id="account-message" class="account-message" role="status" aria-live="polite"></div>
@@ -28,7 +28,7 @@
 <div class="topline"><h2>Paper risk protection</h2><span id="protection-state" class="muted">Loading…</span></div>
 <form id="risk-form" class="account-form">
 <label>Reward-to-risk<select id="reward-risk"><option value="2">2:1</option><option value="3">3:1</option></select></label>
-<label>Minimum account equity (USDT)<input id="equity-floor" type="number" min="0.01" max="1000000" step="0.01" placeholder="80 (blank = disabled)"></label>
+<label><span id="floor-unit">Minimum account equity (USDT)</span><input id="equity-floor" type="number" min="0.01" max="1000000" step="0.01" placeholder="80 (blank = disabled)"></label>
 <label id="acknowledge-label" hidden><input type="checkbox" id="acknowledge-halt"> Acknowledge protection halt and review a new floor</label>
 <button id="save-risk" class="primary" type="submit" disabled>Save risk settings</button>
 </form>
@@ -54,6 +54,11 @@
 <section class="panel"><div class="topline"><h2>Market scan</h2><span id="scan-state" class="scan-state">Waiting for check</span></div>
 <div class="scan-view" id="market-view-panel" hidden><label for="market-view" class="muted">View market details</label><select id="market-view"><option value="">Auto · bot focus</option></select><p id="market-view-note" class="muted"></p></div><div id="scan-health" class="rows"></div><p id="scan-reason" class="scan-copy">Waiting for a completed candle to analyze.</p>
 <div id="scan-indicators" class="rows"></div>
+<div id="perp-reference" hidden>
+  <h3 style="font-size:13px;margin:15px 0 4px">Perpetual reference data</h3>
+  <div id="perp-values" class="rows"></div>
+  <p id="perp-reference-note" class="muted">Mark and current funding are reference only. Simulated stops and P&amp;L use completed trade candles; funding is not yet charged.</p>
+</div>
 <div id="tf-stages" class="tf-grid" hidden>
 <div class="tf-card"><div class="muted">1H · trend confirmation</div><b id="tf-hour">—</b><div id="tf-hour-em" class="muted">EMA 9 / 21: —</div></div>
 <div class="tf-card"><div class="muted">15M · setup</div><b id="tf-setup">—</b><div id="tf-setup-rsi" class="muted">RSI: —</div></div>
@@ -143,7 +148,14 @@ function renderScan(s){
   details(el('scan-health'),[['Last successful check',localTime(a.last_success)],['Last attempt',localTime(a.last_attempt)],['Checks this session',String(a.attempts||0)],['Completed checks',String(a.successes||0)],['Failed checks',String(a.errors||0)],['Age of data check',age===null?'—':age+' s']]);
   const current=s.history?.[s.history.length-1];
   set('scan-reason',view?.error||latest?.reason||'Waiting for a new completed candle. Prior paper history retained.');
-  details(el('scan-indicators'),[['Last closed '+minutes+'m price',current?price(current.close)+' USDT':'—'],['Technical signal',s.last_signal||'—'],['EMA 9 (15m)',f?price(f.ema9):'—'],['EMA 21 (15m)',f?price(f.ema21):'—'],['Volume ratio (15m)',f?metric(f.volume_ratio)+'×':'—'],['ATR / price (15m)',f?metric(f.atr/(f.setup_price||f.price)*100)+'%':'—'],['Pending candidate',s.pending?s.pending.side:'None']]);
+  details(el('scan-indicators'),[['Last closed '+minutes+'m price',current?price(current.close)+' '+(s.price_unit||'USDT'):'—'],['Technical signal',s.last_signal||'—'],['EMA 9 (15m)',f?price(f.ema9):'—'],['EMA 21 (15m)',f?price(f.ema21):'—'],['Volume ratio (15m)',f?metric(f.volume_ratio)+'×':'—'],['ATR / price (15m)',f?metric(f.atr/(f.setup_price||f.price)*100)+'%':'—'],['Pending candidate',s.pending?s.pending.side:'None']]);
+  const ref=s.perpetual_reference;
+  el('perp-reference').hidden=!ref;
+  if(ref){
+    const v=ref.fresh?ref.markets?.[selected]:null;
+    details(el('perp-values'),[['Mark price',v?price(v.mark)+' USD':'—'],['Oracle price',v?price(v.oracle)+' USD':'—'],['Current funding / hour',v?(v.funding*100).toFixed(5)+'%':'—'],['Reference updated',ref.time?localTime(ref.time):'—']]);
+    set('perp-reference-note',(ref.error?'Reference feed: '+ref.error+' ':!v?'Reference snapshot unavailable or stale. ':'')+'Mark and current funding are reference only. Paper stops and P&L use completed trade candles; funding is not yet charged.');
+  }
   renderRsi(f,latest?.checks||[]);
   const checks=el('scan-checks');checks.replaceChildren();
   for(let check of latest?.checks||[]){let tr=document.createElement('tr'),td=document.createElement('td');td.textContent=check.name;tr.append(td);for(let side of ['long','short']){let t=document.createElement('td');t.textContent=check[side]?'Pass':'Wait';t.className=check[side]?'yes':'no';tr.append(t)}checks.append(tr);}
@@ -230,7 +242,7 @@ function renderSettings(s){
   set('watchlist-count',watchDraft.length+' / 10 · '+(watchDirty?'unsaved changes':'saved'));
   const catalog=s.market_catalog||{symbols:[],verified:false};
   const available=catalog.symbols||[];
-  set('catalog-status',catalog.verified?'Provider lists '+available.length+' active USDT markets. Candle availability is checked separately.':
+  set('catalog-status',catalog.verified?'Provider lists '+available.length+(s.feed==='hyperliquid'?' active perpetual markets.':' active USDT markets.')+' Candle availability is checked separately.':
       catalog.error?(catalog.last_success?'Listing refresh failed; choices use last retrieved list. ':'Listing unavailable; choices are unverified suggestions. ')+catalog.error:'Checking provider market list; suggestions are unverified until confirmed.');
   const optKey=JSON.stringify([available,watchDraft,catalog.verified]);
   const selector=el('watchlist-add-select');
@@ -283,7 +295,7 @@ el('watchlist-form').addEventListener('submit',async e=>{
   const ok=await accountRequest('/api/paper/watchlist',{expected_id:last.active_account_id,symbols},'watchlist-message');
   if(ok){watchDirty=false;watchKey=null;set('watchlist-message','Watchlist saved. Wait for a successful feed scan before starting.');await refresh();}
 });
-function render(s){last=s;renderAccounts(s);renderSettings(s);set('feed',(s.feed==='demo'?'Synthetic demo · accelerated time':s.feed==='coins'?'Coins.ph spot proxy · '+(s.strategy==='multi'?'1h / 15m / 5m':'15m baseline')+' · not futures':'MEXC public futures candles · 15m')+' · '+(s.scanner_enabled?'Watchlist · '+s.symbol:s.symbol));set('equity',money(s.equity));set('account-label',s.scanner_enabled?'Shared watchlist paper equity':s.strategy==='multi'?'Multi-timeframe simulated equity':'Baseline simulated account equity');set('pnl',(s.net_pnl>=0?'+':'')+money(s.net_pnl)+' net since start');el('pnl').className=s.net_pnl>=0?'positive':'negative';set('balance',money(s.balance));set('win',s.win_rate===null?'—':s.win_rate.toFixed(1)+'%');set('trades',s.trade_count);set('dd',(s.max_drawdown*100).toFixed(1)+'%');set('runstate',s.account_halted?'Account protection locked':s.paused?'Entries paused':'Paper bot running');set('signal','Last signal: '+s.last_signal+' · AI review '+(s.ai_review?'on':'off')+' · candle '+time(s.last_time));set('warning',s.account_halted?'Account equity floor triggered. New entries locked. '+(s.error||'Review and acknowledge the halt in Paper risk protection.'):s.error||'Live orders locked. No real funds connected.');el('resume').disabled=busy||!s.paused||!!s.error||s.account_halted;el('pause').disabled=busy||s.paused;el('step').hidden=s.feed!=='demo';el('step').disabled=busy;
+function render(s){last=s;renderAccounts(s);renderSettings(s);const currency=s.wallet_currency||'USDT';set('equity-unit','Equity history ('+currency+') · last 500 candles');set('balance-unit','Starting balance (virtual '+currency+')');set('floor-unit','Minimum account equity ('+currency+')');set('feed',(s.feed==='demo'?'Synthetic demo · accelerated time':s.feed==='coins'?'Coins.ph spot proxy · '+(s.strategy==='multi'?'1h / 15m / 5m':'15m baseline')+' · not futures':s.feed==='hyperliquid'?'Hyperliquid perpetual trade candles · '+(s.strategy==='multi'?'1h / 15m / 5m':'15m baseline')+' · USDC paper wallet':'MEXC public futures candles · 15m')+' · '+(s.scanner_enabled?'Watchlist · '+s.symbol:s.symbol));set('equity',money(s.equity));set('account-label',(s.scanner_enabled?'Shared watchlist paper equity':s.strategy==='multi'?'Multi-timeframe simulated equity':'Baseline simulated account equity')+' · '+currency);set('pnl',(s.net_pnl>=0?'+':'')+money(s.net_pnl)+' net since start');el('pnl').className=s.net_pnl>=0?'positive':'negative';set('balance',money(s.balance));set('win',s.win_rate===null?'—':s.win_rate.toFixed(1)+'%');set('trades',s.trade_count);set('dd',(s.max_drawdown*100).toFixed(1)+'%');set('runstate',s.account_halted?'Account protection locked':s.paused?'Entries paused':'Paper bot running');set('signal','Last signal: '+s.last_signal+' · AI review '+(s.ai_review?'on':'off')+' · candle '+time(s.last_time));set('warning',s.account_halted?'Account equity floor triggered. New entries locked. '+(s.error||'Review and acknowledge the halt in Paper risk protection.'):s.error||'Live orders locked. No real funds connected.');el('resume').disabled=busy||!s.paused||!!s.error||s.account_halted;el('pause').disabled=busy||s.paused;el('step').hidden=s.feed!=='demo';el('step').disabled=busy;
 details(el('rules'),[['Starting capital',money(s.rules.starting_balance)],['Maximum planned risk',(s.rules.risk_fraction*100)+'%'],['Daily loss cutoff',(s.rules.daily_loss_fraction*100)+'%'],['Leverage',s.rules.leverage+'x isolated simulation'],['Reward:risk',s.rules.reward_risk+':1'],['Minimum equity',s.rules.equity_floor==null?'Disabled':money(s.rules.equity_floor)],['Daily realized P&L',money(s.day_pnl)]]);
 let p=s.position;if(p)details(el('position'),[['Market',p.symbol||s.symbol],['Direction',p.side],['Entry',price(p.entry)],['Stop-loss',price(p.stop)],['Take-profit',price(p.target)],['Margin',money(p.margin)],['Planned risk',money(p.risk)]]);else{el('position').className='muted';set('position','No open position. Waiting for a valid setup.')}
 el('events').replaceChildren();for(let e of s.events.slice(-15).reverse()){let b=document.createElement('div'),t=document.createElement('time');b.className='log';t.textContent=time(e.time);b.append(t,document.createTextNode(e.message));el('events').append(b)}el('journal').replaceChildren();for(let t of s.trades.slice(-100).reverse()){let row=document.createElement('tr');[time(t.closed),(t.symbol?t.symbol+' · ':'')+t.side,price(t.entry),price(t.exit),money(t.fees),money(t.pnl),t.reason].forEach((v,i)=>{let cell=document.createElement('td');cell.textContent=v;if(i===5)cell.className=t.pnl>=0?'positive':'negative';row.append(cell)});el('journal').append(row)}el('empty').hidden=s.trades.length>0;renderScan(s);draw(s.equity_curve)}

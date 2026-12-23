@@ -116,3 +116,41 @@ const summaries=nodes['position'].children.map(block=>block.children.map(row=>ro
 assert.match(summaries[0],/STRK_USDT.*Quote freshness Live/);
 assert.match(summaries[1],/BTC_USDT.*Quote freshness Stale/);
 console.log('Portfolio UI harness passed: shared slots, separate positions and freshness, edit lock.');
+
+// Manual exit controls retain snapshot identity and do not assume a fill.
+state.portfolio.manual_close_enabled=true;
+state.portfolio.positions[0].opened=1001;
+state.portfolio.positions[1].opened=1002;
+ctx.confirm=()=>true;
+vm.runInContext('last=fixture;renderSettings(fixture);renderPositions(fixture)',ctx);
+assert.equal(nodes['close-all-controls'].hidden,false);
+assert.equal(nodes['close-all-paper'].disabled,false);
+assert.match(nodes['position'].children[0].children.at(-1).textContent,/Close STRK_USDT paper position/);
+state.portfolio.positions[0].exit_requested='Manual paper close';
+vm.runInContext('renderSettings(fixture);renderPositions(fixture)',ctx);
+assert.equal(nodes['position'].children[0].children.at(-1).disabled,true);
+assert.equal(nodes['close-all-paper'].disabled,false);
+state.portfolio.positions[1].exit_requested='Manual paper close';
+vm.runInContext('renderSettings(fixture);renderPositions(fixture)',ctx);
+assert.equal(nodes['close-all-paper'].disabled,true);
+delete state.portfolio.positions[0].exit_requested;
+delete state.portfolio.positions[1].exit_requested;
+const requests=[];
+ctx.captureRequest=(path,body,messageId)=>{requests.push({path,body:JSON.parse(JSON.stringify(body)),messageId});return true;};
+vm.runInContext('accountRequest=async (path,body,messageId)=>captureRequest(path,body,messageId)',ctx);
+(async()=>{
+  ctx.confirm=()=>false;
+  await vm.runInContext("requestPaperClose(fixture,[fixture.portfolio.positions[0]],false,'position-close-message')",ctx);
+  assert.equal(requests.length,0);
+  ctx.confirm=()=>true;
+  await vm.runInContext("requestPaperClose(fixture,fixture.portfolio.positions,true,'close-message')",ctx);
+  assert.equal(requests[0].path,'/api/paper/close');
+  assert.deepEqual(requests[0].body,{expected_id:'default',positions:[{symbol:'STRK_USDT',opened:1001},{symbol:'BTC_USDT',opened:1002}],all_positions:true});
+  assert.match(nodes['close-message'].textContent,/Exit requested/);
+  state.position=null;state.portfolio.positions=[];
+  vm.runInContext('renderSettings(fixture);renderPositions(fixture)',ctx);
+  assert.equal(nodes['close-all-controls'].hidden,true);
+  assert.equal(nodes['save-risk'].disabled,false);
+  assert.match(nodes['close-message'].textContent,/All paper positions closed/);
+  console.log('Manual close UI passed: confirmation, stale-safe references, pending latch, and settings unlock when flat.');
+})().catch(e=>{console.error(e);process.exitCode=1;});

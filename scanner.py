@@ -71,6 +71,15 @@ class WatchlistMixin:
         result.update(scanner_enabled=True,watchlist=self.s["watchlist"],scan_rows=self.s["scan_rows"],focus_symbol=symbol)
         # Do not send ten large historical series to the phone on every refresh.
         result.pop("markets",None)
+        # A read-only view for each selected market, never changes execution focus.
+        rows={r["symbol"]:r for r in self.s["scan_rows"]}
+        result["market_details"]={}
+        for name in self.s["watchlist"]:
+            m=self.s["markets"][name]; row=rows.get(name,{})
+            healthy=bool(row and not row.get("error"))
+            result["market_details"][name]={"latest":m.get("analysis") if healthy else None,
+                "candle":m["history"][-1] if healthy and m["history"] else None,
+                "error":row.get("error"),"signal":row.get("signal","Waiting for candles")}
         result["history"]=market["history"]
         result["last_time"]=market["history"][-1]["time"] if market["history"] else 0
         if latest:
@@ -119,6 +128,7 @@ def poll_watchlist(engine,fetch,now,review=None):
     fatal=not bars_by or (held_symbol in errors)
     if fatal:engine.pause(True)
     processed=0
+    trade_count_before=len(s["trades"])
     # Update open exposure or a queued candidate before changing the display focus.
     if held_symbol in bars_by:
         engine.focus(held_symbol)
@@ -172,7 +182,10 @@ def poll_watchlist(engine,fetch,now,review=None):
     # Volume ratio is a transparent tie-break heuristic, not a proven predictor.
     if (not fatal and not s["paused"] and not s["account_halted"] and not s["position"] and not s["pending"]
         and s["balance"]>0 and s["day_pnl"]>-s["day_start"]*engine.r.daily_loss_fraction):
-        candidates.sort(key=lambda item:(-item[1]["volume_ratio"],item[0]))
+        # After a close, prefer another still-qualifying market over immediately
+        # re-entering the just-closed symbol. Never revive an old candidate.
+        just_closed=held_symbol if len(s["trades"])>trade_count_before else None
+        candidates.sort(key=lambda item:(item[0]==just_closed,-item[1]["volume_ratio"],item[0]))
         for symbol,f,stamp in candidates:
             if review is not None and not review(f):
                 engine.event(f"{symbol}: AI veto; candidate skipped.",stamp)

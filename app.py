@@ -7,7 +7,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from engine import PaperEngine
 from scanner import BaselineWatchlist, MultiWatchlist, poll_watchlist
-from market import demo_candle, DEMO_START, mexc_candles, coins_candles, describe_feed_error
+from market import demo_candle, DEMO_START, mexc_candles, coins_candles, describe_feed_error, MarketCatalog
 from advisor import make_review
 from activity import FeedActivity
 from multi import MultiTimeframeEngine
@@ -24,6 +24,7 @@ STRATEGY=os.getenv("BOT_STRATEGY","baseline").lower()
 if STRATEGY not in ("baseline","multi") or (STRATEGY=="multi" and MODE!="coins"):
     raise RuntimeError("Multi strategy is available only with Coins.ph spot-proxy paper data")
 SCANNER=os.getenv("BOT_SCANNER","0")=="1"
+catalog=MarketCatalog(MODE) if SCANNER else None
 if SCANNER and MODE=="demo":raise RuntimeError("Watchlist requires a real public data feed.")
 ENGINE=(MultiWatchlist if STRATEGY=="multi" else BaselineWatchlist) if SCANNER else (MultiTimeframeEngine if STRATEGY=="multi" else PaperEngine)
 SECONDS=ENGINE.bar_seconds
@@ -53,6 +54,7 @@ def tick(count=1):
                 save()
                 if not error:last_poll=int(time.time())
                 activity.finish(processed,error=error)
+                catalog.refresh()
                 return error
             if MODE=="demo":
                 i=(engine.s["last_time"]-DEMO_START)//900+1 if engine.s["last_time"] else 0
@@ -134,6 +136,7 @@ def status():
                     error=error,ai_review=bool(REVIEW),last_poll=last_poll, activity=activity.status(),
                     server_time=int(time.time()),poll_interval=4 if MODE=='demo' else 30)
         data.update(accounts.status_fields())
+        if catalog:data["market_catalog"]=catalog.status()
         return JSONResponse(data)
 
 @app.post("/api/paper/accounts",dependencies=[Depends(require),Depends(action_guard)])

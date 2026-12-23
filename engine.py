@@ -91,6 +91,7 @@ def features(history):
     return analyze_features(history)[0]
 
 class PaperEngine:
+    wallet_currency="USDT"
     strategy_id="baseline"
     bar_seconds=900
     history_limit=240
@@ -190,7 +191,7 @@ class PaperEngine:
         s["day_pnl"]-=entry_fee
         s["position"]=dict(side=signal["side"],direction=direction,entry=entry,stop=stop,target=target,
             qty=qty,margin=qty*entry/r.leverage,entry_fee=entry_fee,opened=c.time,risk=qty*unit_loss)
-        self.event(f"Paper {signal['side']} opened; planned loss {qty*unit_loss:.2f} USDT.",c.time)
+        self.event(f"Paper {signal['side']} opened; planned loss {qty*unit_loss:.2f} {self.wallet_currency}.",c.time)
 
     def _close(self,c,raw,reason):
         s=self.s;p=s["position"];r=self.r
@@ -203,7 +204,7 @@ class PaperEngine:
         s["trades"].append(dict(side=p["side"],entry=p["entry"],exit=exit_price,qty=p["qty"],
              opened=p["opened"],closed=c.time,pnl=net,fees=fee+p["entry_fee"],reason=reason,balance=s["balance"]))
         s["position"]=None
-        self.event(f"Paper position closed: {reason}, net {net:+.2f} USDT.",c.time)
+        self.event(f"Paper position closed: {reason}, net {net:+.2f} {self.wallet_currency}.",c.time)
 
     def process(self,c,review=None,allow_entries=True,queue_entries=True):
         s=self.s;r=self.r
@@ -288,4 +289,4 @@ class PaperEngine:
         return {**s,"equity":self.equity(),"win_rate":wins/n*100 if n else None,"trade_count":n,
                 "net_pnl":self.equity()-self.r.starting_balance,
                 "rules":asdict(self.r),"mode":"PAPER","live_enabled":False,
-                "strategy":self.strategy_id,"bar_seconds":self.bar_seconds}
+                "strategy":self.strategy_id,"bar_seconds":self.bar_seconds,"wallet_currency":self.wallet_currency}

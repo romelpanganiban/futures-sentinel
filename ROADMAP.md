@@ -232,3 +232,15 @@ and strategy effectiveness remain open.
 The earlier single-position milestones remain valid for the default and
 other data modes. Multi-position risk limits are admission checks and modeled
 exits only; they do not guarantee losses stay within a budget.
+
+### Manual MEXC paper exit controls
+
+- [x] Authenticated close selected/all paper position requests with exact
+  active account/position references and confirmation, pause/cancel candidate,
+  cancel auto-recovery, persist exit intent, preserve existing protection.
+- [x] Fill only from normal valid executable-side quote processing; journal
+  modeled fees/P&L, wait for liquidity, keep request on restart. Settings and
+  account switching remain locked until flat.
+- [x] Fixture tests for single/multi positions, stale references, insufficient
+  liquidity, saved requests, local HTTP authorization and UI controls.
+- [ ] Owner device smoke test; real-money order management remains locked.

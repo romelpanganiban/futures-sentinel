@@ -17,7 +17,8 @@ from activity import FeedActivity
 from multi import MultiTimeframeEngine
 from engine import PaperEngine
 from scanner import select_engine, poll_watchlist
-from smart import SmartEngine, SmartRunner, SCAN_SECONDS, MIN_VOLUME
+from smart import SmartEngine, SmartRunner, MIN_VOLUME
+from mexc_smart import MexcSmartEngine, MexcSmartRunner
 from paper_accounts import PaperAccounts, AccountError, scope_path, scope_lease
 from market import DEMO_START, demo_candle, mexc_candles, coins_candles, describe_feed_error, MarketCatalog, hyperliquid_candles, HyperliquidReference, valid_feed_symbol
 
@@ -31,18 +32,18 @@ class PhoneBot:
         symbol=symbol or ("BTC_PERP" if feed=="hyperliquid" else "BTC_USDT")
         if not valid_feed_symbol(feed,symbol):
             raise ValueError("Invalid symbol")
-        if strategy not in ("baseline","multi") or (strategy=="multi" and feed not in ("coins","hyperliquid")):
-            raise ValueError("Multi strategy requires Coins.ph spot proxy or Hyperliquid perpetual candles")
+        if strategy not in ("baseline","multi") or (strategy=="multi" and feed not in ("coins","hyperliquid") and not (feed=="mexc" and smart)):
+            raise ValueError("Multi strategy requires Coins.ph, Hyperliquid, or MEXC smart mode")
         self.feed, self.symbol, self.review = feed, symbol, review
         self.strategy=strategy
         self.smart=smart
-        if smart and (feed!="hyperliquid" or strategy!="multi" or not scanner):
-            raise ValueError("Smart mode requires Hyperliquid multi-timeframe scanner.")
+        if smart and (feed not in ("hyperliquid","mexc") or strategy!="multi" or not scanner):
+            raise ValueError("Smart mode requires MEXC or Hyperliquid multi-timeframe scanner.")
         self.scanner=scanner
         self.catalog=MarketCatalog(feed) if scanner and not smart else None
         self.reference=HyperliquidReference() if feed=="hyperliquid" and not smart else None
         if scanner and feed=="demo":raise ValueError("Watchlist requires a real public data feed.")
-        engine_class=SmartEngine if smart else select_engine(feed,strategy,scanner)
+        engine_class=(MexcSmartEngine if feed=="mexc" else SmartEngine) if smart else select_engine(feed,strategy,scanner)
         self.seconds=engine_class.bar_seconds
         self.lock = threading.RLock()
         self.state = scope_path(state_dir or ROOT / "state" / "phone", feed, symbol, strategy, "smart" if smart else scanner)
@@ -51,7 +52,7 @@ class PhoneBot:
         self.error = "Waiting for first market-data check." if scanner or feed=="hyperliquid" else None
         self.last_poll = None
         self.activity = FeedActivity(candle_minutes=self.seconds//60)
-        self.runner=SmartRunner(self.lock,lambda:self.engine,self.save,review,min_volume) if smart else None
+        self.runner=(MexcSmartRunner if feed=="mexc" else SmartRunner)(self.lock,lambda:self.engine,self.save,review,min_volume) if smart else None
         if feed == "demo" and not self.engine.s["history"]:
             for i in range(40):
                 self.engine.process(demo_candle(i), allow_entries=False)
@@ -167,7 +168,7 @@ class PhoneBot:
             data = self.engine.status()
             data.update(feed=self.feed, symbol=self.engine.s["focus_symbol"] if self.scanner else self.symbol if self.feed != "demo" else "DEMO_USDT",
                         error=self.error, ai_review=bool(self.review), last_poll=self.last_poll,
-                        activity=self.activity.status(),server_time=int(time.time()),poll_interval=SCAN_SECONDS if self.smart else 4 if self.feed=='demo' else 30)
+                        activity=self.activity.status(),server_time=int(time.time()),poll_interval=self.runner.scan_interval if self.smart else 4 if self.feed=='demo' else 30)
             data.update(self.accounts.status_fields())
             if self.runner:
                 data.update(self.runner.status());data["error"]=self.runner.error()
@@ -357,9 +358,9 @@ def main():
         raise SystemExit("Invalid paper configuration.")
     scanner=os.getenv("BOT_SCANNER","0")=="1"
     smart=os.getenv("BOT_SMART","0")=="1"
-    if smart and (feed!="hyperliquid" or strategy!="multi" or not scanner):
-        raise SystemExit("BOT_SMART=1 requires BOT_SCANNER=1 MARKET_FEED=hyperliquid BOT_STRATEGY=multi")
-    if smart:
+    if smart and (feed not in ("hyperliquid","mexc") or strategy!="multi" or not scanner):
+        raise SystemExit("BOT_SMART=1 requires BOT_SCANNER=1 MARKET_FEED=mexc or hyperliquid, BOT_STRATEGY=multi")
+    if smart and feed=="hyperliquid":
         try:import websocket
         except ImportError:raise SystemExit("Install websocket-client: python -m pip install websocket-client")
     min_volume=float(os.getenv("BOT_SMART_MIN_VOLUME",str(MIN_VOLUME)))
@@ -372,15 +373,15 @@ def main():
         def worker():
             while not stop.is_set():
                 bot.tick()
-                stop.wait(SCAN_SECONDS if bot.smart else 4 if bot.feed == "demo" else 30)
+                stop.wait(bot.runner.scan_interval if bot.smart else 4 if bot.feed == "demo" else 30)
 
         thread = threading.Thread(target=worker, daemon=True)
         thread.start()
         quote_thread=threading.Thread(target=bot.runner.quote_loop,args=(stop,),daemon=True) if bot.runner else None
         if quote_thread:quote_thread.start()
         print("Futures Sentinel · PAPER ONLY", flush=True)
-        print(f"Open http://127.0.0.1:{server.server_port} in Chrome on this phone.", flush=True)
-        print("Username: owner | password: the one you chose. Keep Termux running. Ctrl+C to stop.", flush=True)
+        print(f"Open http://127.0.0.1:{server.server_port} in your local browser.", flush=True)
+        print("Username: owner | password: the one you chose. Keep this terminal running. Ctrl+C to stop.", flush=True)
         try:
             server.serve_forever()
         except KeyboardInterrupt:

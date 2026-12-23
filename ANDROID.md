@@ -64,3 +64,19 @@ To return to the original baseline, stop the bot and launch:
 BOT_STRATEGY=baseline MARKET_FEED=coins COINS_SYMBOL=BTC_USDT python phone.py
 ```
 Each strategy retains its own balance, trade history and analysis logs. No original wallet reset. Restart clears pending entries as before. Network/data checks are still about every 30 seconds and AI review stays off unless enabled explicitly. Do not connect funds.
+
+
+## Multi-coin scanner and equity stop
+
+Stop the original bot with Ctrl+C after pausing and ensuring no paper position/pending order remains. Update to the branch containing this feature, then run:
+```sh
+cd ~/futures-sentinel
+BOT_SCANNER=1 MARKET_FEED=coins BOT_STRATEGY=multi python phone.py
+```
+The scanner opens a separate paper account scope; prior single-market histories are not deleted. Login at http://127.0.0.1:8080. In **Market watchlist**, save up to 10 supported pairs (e.g. BTC_USDT, ETH_USDT, SOL_USDT), and choose the paper account. In **Paper risk protection**, select 2:1 or 3:1 reward-to-risk and enter a minimum equity such as 80 USDT for a 100 USDT account. Save while paused/flat. Wait for a successful scan and press Start paper bot.
+
+The scanner evaluates eligible markets with independent histories but only one shared account and at most one open simulated position. Failed/unsupported symbols are labeled and skipped; an active-market failure pauses entries. Coins.ph spot data is not MEXC futures data; STRK, INIT and ZEC support is unverified. No new data provider was added.
+
+An equity-floor breach on valid completed-candle data closes the simulated position, clears pending entries and locks entries across all symbols, including after restart. To resume, review the loss, explicitly acknowledge the halt and lower or disable the floor, save, then press Start separately. Fees/gaps/missing data or device downtime can lead to larger losses; the floor is not a guaranteed balance. Fixed risk and daily caps are retained. The bot does not trade real funds.
+
+To return to your prior single-symbol state stop the scanner when flat and launch the old command without BOT_SCANNER=1. Do not delete state files. See [README](README.md#multi-coin-watchlist-and-account-equity-protection-paper-only) for the full behavior.

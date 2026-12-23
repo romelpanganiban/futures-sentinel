@@ -19,6 +19,7 @@ from engine import PaperEngine
 from scanner import select_engine, poll_watchlist
 from smart import SmartEngine, SmartRunner, MIN_VOLUME
 from mexc_smart import MexcSmartEngine, MexcSmartRunner
+from paper_alerts import make_alert_worker
 from paper_accounts import PaperAccounts, AccountError, scope_path, scope_lease
 from market import DEMO_START, demo_candle, mexc_candles, coins_candles, describe_feed_error, MarketCatalog, hyperliquid_candles, HyperliquidReference, valid_feed_symbol
 
@@ -26,7 +27,7 @@ ROOT = Path(__file__).resolve().parent
 
 
 class PhoneBot:
-    def __init__(self, feed="demo", symbol=None, state_dir=None, review=None, strategy="baseline", scanner=False, smart=False, min_volume=MIN_VOLUME):
+    def __init__(self, feed="demo", symbol=None, state_dir=None, review=None, strategy="baseline", scanner=False, smart=False, min_volume=MIN_VOLUME, auto_recover=False):
         if feed not in ("demo", "mexc", "coins", "hyperliquid"):
             raise ValueError("Unsupported feed")
         symbol=symbol or ("BTC_PERP" if feed=="hyperliquid" else "BTC_USDT")
@@ -52,7 +53,9 @@ class PhoneBot:
         self.error = "Waiting for first market-data check." if scanner or feed=="hyperliquid" else None
         self.last_poll = None
         self.activity = FeedActivity(candle_minutes=self.seconds//60)
-        self.runner=(MexcSmartRunner if feed=="mexc" else SmartRunner)(self.lock,lambda:self.engine,self.save,review,min_volume) if smart else None
+        self.runner=(MexcSmartRunner if feed=="mexc" else SmartRunner)(self.lock,lambda:self.engine,self.save,review,min_volume,
+            **({"auto_recover":auto_recover} if feed=="mexc" else {})) if smart else None
+        self.alerts=None
         if feed == "demo" and not self.engine.s["history"]:
             for i in range(40):
                 self.engine.process(demo_candle(i), allow_entries=False)
@@ -94,6 +97,7 @@ class PhoneBot:
                     self.error="Watchlist changed; waiting for new market data."
                 else:
                     self.engine.configure_risk(body["reward_risk"],body["equity_floor"],body["acknowledge"])
+                    if isinstance(self.runner,MexcSmartRunner):self.runner.cancel_recovery()
             except ValueError as exc:raise AccountError(str(exc),409) from exc
             self.save()
             return {"ok":True,"mode":"PAPER"}
@@ -175,6 +179,7 @@ class PhoneBot:
             if self.catalog:data["market_catalog"]=self.catalog.status()
             if self.reference:data["perpetual_reference"]=self.reference.status(self.engine.s["watchlist"] if self.scanner else [self.symbol])
             data["price_unit"]="USD" if self.feed=="hyperliquid" else "USDT"
+            data["paper_alerts"]=self.alerts.status() if self.alerts else {"enabled":False}
             return data
 
     def control(self, action, expected=None):
@@ -187,12 +192,14 @@ class PhoneBot:
                     return 400
                 self.tick(30)
             elif action == "pause":
+                if isinstance(self.runner,MexcSmartRunner):self.runner.cancel_recovery()
                 self.engine.pause(True)
             elif action == "resume":
                 if (self.runner.error() if self.runner else self.error) or self.engine.s["account_halted"]:
                     return 409
                 try:self.engine.pause(False)
                 except ValueError:return 409
+                if isinstance(self.runner,MexcSmartRunner):self.runner.cancel_recovery()
             else:
                 return 404
             self.save()
@@ -366,7 +373,10 @@ def main():
     min_volume=float(os.getenv("BOT_SMART_MIN_VOLUME",str(MIN_VOLUME)))
     with scope_lease(scope_path(ROOT / "state" / "phone",feed,symbol,strategy,"smart" if smart else scanner)):
         bot = PhoneBot(feed, symbol,
-                       review=make_review(),strategy=strategy,scanner=scanner,smart=smart,min_volume=min_volume)
+                       review=make_review(),strategy=strategy,scanner=scanner,smart=smart,min_volume=min_volume,
+                       auto_recover=os.getenv("BOT_AUTO_RECOVER","0")=="1")
+        # Explicit Telegram setup happens locally before worker startup.
+        bot.alerts=make_alert_worker(bot.lock,lambda:bot.engine,bot.state,interactive=True)
         server = make_server(bot, password, int(os.getenv("BOT_PORT", "8080")))
         stop = threading.Event()
 
@@ -376,6 +386,8 @@ def main():
                 stop.wait(bot.runner.scan_interval if bot.smart else 4 if bot.feed == "demo" else 30)
 
         thread = threading.Thread(target=worker, daemon=True)
+        alert_thread=threading.Thread(target=bot.alerts.loop,args=(stop,),daemon=True) if bot.alerts else None
+        if alert_thread:alert_thread.start()
         thread.start()
         quote_thread=threading.Thread(target=bot.runner.quote_loop,args=(stop,),daemon=True) if bot.runner else None
         if quote_thread:quote_thread.start()
@@ -391,6 +403,7 @@ def main():
             server.server_close()
             thread.join()
             if quote_thread:quote_thread.join()
+            if alert_thread:alert_thread.join()
 
 if __name__ == "__main__":
     main()

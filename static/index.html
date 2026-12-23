@@ -32,11 +32,12 @@
 <label id="acknowledge-label" hidden><input type="checkbox" id="acknowledge-halt"> Acknowledge protection halt and review a new floor</label>
 <button id="save-risk" class="primary" type="submit" disabled>Save risk settings</button>
 </form>
-<p class="muted">Pause and wait until flat to edit. The account floor locks entries across all markets and closes the simulated position when reached on valid candle data. Gaps, fees, slippage and missing data can produce a larger loss.</p>
+<p class="muted">Pause and wait until flat to edit. The account floor locks entries across all markets and closes the simulated position when reached on valid market data. Gaps, fees, slippage and missing data can produce a larger loss.</p>
 <div id="risk-message" class="account-message" role="status"></div>
 </section>
 <section class="panel" id="watchlist-panel" hidden aria-label="Market watchlist">
-<div class="topline"><h2>Market watchlist</h2><span id="watchlist-count" class="muted">Loading…</span></div>
+<div class="topline"><h2 id="watchlist-heading">Market watchlist</h2><span id="watchlist-count" class="muted">Loading…</span></div>
+<div id="smart-summary" hidden><div id="smart-progress" class="rows"></div><p id="smart-note" class="muted"></p></div>
 <form id="watchlist-form">
 <div class="watchlist-row">
 <label class="watchlist-add">Add a market<select id="watchlist-add-select" aria-label="Select a coin to add"><option value="">Loading markets…</option></select></label>
@@ -46,7 +47,7 @@
 <div id="watchlist-chips" class="watch-chips" aria-label="Selected markets"></div>
 <button type="submit" class="primary" id="save-watchlist" disabled>Save watchlist</button>
 </form>
-<p class="muted">One shared paper wallet. Only one position at a time. After closing, the bot rechecks the other markets and can queue another qualifying trade. Edit only when paused and flat.</p>
+<p id="watchlist-note" class="muted">One shared paper wallet. Only one position at a time. After closing, the bot rechecks the other markets and can queue another qualifying trade. Edit only when paused and flat.</p>
 <div id="watchlist-message" class="account-message" role="status"></div>
 <div class="scroll"><table class="watchlist-compact"><thead><tr><th>Market</th><th>Signal / data</th><th>Filters</th><th>Price</th></tr></thead><tbody id="watchlist-rows"></tbody></table></div>
 </section>
@@ -235,6 +236,15 @@ function renderSettings(s){
   el('save-risk').disabled=!editable;
   el('watchlist-panel').hidden=!s.scanner_enabled;
   if(!s.scanner_enabled)return;
+  const smart=s.smart_enabled===true, scan=s.smart_scan||{};
+  el('watchlist-form').hidden=smart;el('smart-summary').hidden=!smart;
+  set('watchlist-heading',smart?'Automatic perpetual scanner':'Market watchlist');
+  set('watchlist-note',smart?'One shared paper wallet, one trade. All eligible native perpetuals are scanned in rotating batches, not simultaneously. No manual selection required.':'One shared paper wallet. Only one position at a time. After closing, the bot rechecks the other markets and can queue another qualifying trade. Edit only when paused and flat.');
+  if(smart){
+    set('watchlist-count',(scan.eligible||0)+' eligible · '+(scan.discovered||0)+' discovered');
+    details(el('smart-progress'),[['Checked this session',(scan.checked||0)+' / '+(scan.eligible||0)],['Candle history loaded',String(scan.warmed||0)],['Current candle coverage',String(scan.current||0)],['Last batch',String(scan.batch||0)],['Minimum 24h turnover','$'+Number(scan.min_volume||0).toLocaleString()],['Quote stream',scan.connected?'Connected':'Disconnected']]);
+    set('smart-note','Top 40 rows shown; use the market detail dropdown to inspect any eligible market. Cold start takes several minutes; signals require fresh completed candles. '+(scan.error||''));
+  }else{
   const wk=(s.watchlist||[]).join(', ');
   if(changed||(!watchDirty&&wk!==watchKey))watchDraft=[...(s.watchlist||[])];
   watchKey=wk;
@@ -263,6 +273,7 @@ function renderSettings(s){
     remove.onclick=()=>{watchDraft=watchDraft.filter(x=>x!==symbol);watchDirty=true;renderSettings(last);};chip.append(remove);chips.append(chip);
   }
   if(!watchDraft.length){const hint=document.createElement('span');hint.className='muted';hint.textContent='Add at least one market.';chips.append(hint);}
+  }
   if(marketView&&!s.watchlist.includes(marketView))marketView='';
   const viewKey=JSON.stringify(s.watchlist||[]);
   if(viewKey!==marketViewKey){
@@ -295,9 +306,11 @@ el('watchlist-form').addEventListener('submit',async e=>{
   const ok=await accountRequest('/api/paper/watchlist',{expected_id:last.active_account_id,symbols},'watchlist-message');
   if(ok){watchDirty=false;watchKey=null;set('watchlist-message','Watchlist saved. Wait for a successful feed scan before starting.');await refresh();}
 });
-function render(s){last=s;renderAccounts(s);renderSettings(s);const currency=s.wallet_currency||'USDT';set('equity-unit','Equity history ('+currency+') · last 500 candles');set('balance-unit','Starting balance (virtual '+currency+')');set('floor-unit','Minimum account equity ('+currency+')');set('feed',(s.feed==='demo'?'Synthetic demo · accelerated time':s.feed==='coins'?'Coins.ph spot proxy · '+(s.strategy==='multi'?'1h / 15m / 5m':'15m baseline')+' · not futures':s.feed==='hyperliquid'?'Hyperliquid perpetual trade candles · '+(s.strategy==='multi'?'1h / 15m / 5m':'15m baseline')+' · USDC paper wallet':'MEXC public futures candles · 15m')+' · '+(s.scanner_enabled?'Watchlist · '+s.symbol:s.symbol));set('equity',money(s.equity));set('account-label',(s.scanner_enabled?'Shared watchlist paper equity':s.strategy==='multi'?'Multi-timeframe simulated equity':'Baseline simulated account equity')+' · '+currency);set('pnl',(s.net_pnl>=0?'+':'')+money(s.net_pnl)+' net since start');el('pnl').className=s.net_pnl>=0?'positive':'negative';set('balance',money(s.balance));set('win',s.win_rate===null?'—':s.win_rate.toFixed(1)+'%');set('trades',s.trade_count);set('dd',(s.max_drawdown*100).toFixed(1)+'%');set('runstate',s.account_halted?'Account protection locked':s.paused?'Entries paused':'Paper bot running');set('signal','Last signal: '+s.last_signal+' · AI review '+(s.ai_review?'on':'off')+' · candle '+time(s.last_time));set('warning',s.account_halted?'Account equity floor triggered. New entries locked. '+(s.error||'Review and acknowledge the halt in Paper risk protection.'):s.error||'Live orders locked. No real funds connected.');el('resume').disabled=busy||!s.paused||!!s.error||s.account_halted;el('pause').disabled=busy||s.paused;el('step').hidden=s.feed!=='demo';el('step').disabled=busy;
+function render(s){last=s;renderAccounts(s);renderSettings(s);const currency=s.wallet_currency||'USDT';set('equity-unit','Equity history ('+currency+') · last 500 '+(s.smart_enabled?'samples':'candles'));set('balance-unit','Starting balance (virtual '+currency+')');set('floor-unit','Minimum account equity ('+currency+')');set('feed',(s.feed==='demo'?'Synthetic demo · accelerated time':s.feed==='coins'?'Coins.ph spot proxy · '+(s.strategy==='multi'?'1h / 15m / 5m':'15m baseline')+' · not futures':s.feed==='hyperliquid'?'Hyperliquid perpetual trade candles · '+(s.strategy==='multi'?'1h / 15m / 5m':'15m baseline')+' · USDC paper wallet':'MEXC public futures candles · 15m')+' · '+(s.smart_enabled?'Smart scanner · '+s.symbol:s.scanner_enabled?'Watchlist · '+s.symbol:s.symbol));set('equity',money(s.equity)+(s.smart_enabled&&s.position&&!s.smart_scan?.quote_fresh?' (stale estimate)':''));set('account-label',(s.smart_enabled?'Shared smart paper equity':s.scanner_enabled?'Shared watchlist paper equity':s.strategy==='multi'?'Multi-timeframe simulated equity':'Baseline simulated account equity')+' · '+currency);set('pnl',(s.net_pnl>=0?'+':'')+money(s.net_pnl)+' net since start');el('pnl').className=s.net_pnl>=0?'positive':'negative';set('balance',money(s.balance));set('win',s.win_rate===null?'—':s.win_rate.toFixed(1)+'%');set('trades',s.trade_count);set('dd',(s.max_drawdown*100).toFixed(1)+'%');set('runstate',s.account_halted?'Account protection locked':s.paused?'Entries paused':'Paper bot running');set('signal','Last signal: '+s.last_signal+' · AI review '+(s.ai_review?'on':'off')+' · candle '+time(s.last_time));set('warning',s.account_halted?'Account equity floor triggered. New entries locked. '+(s.error||'Review and acknowledge the halt in Paper risk protection.'):s.error||'Live orders locked. No real funds connected.');el('resume').disabled=busy||!s.paused||!!s.error||s.account_halted;el('pause').disabled=busy||s.paused;el('step').hidden=s.feed!=='demo';el('step').disabled=busy;
 details(el('rules'),[['Starting capital',money(s.rules.starting_balance)],['Maximum planned risk',(s.rules.risk_fraction*100)+'%'],['Daily loss cutoff',(s.rules.daily_loss_fraction*100)+'%'],['Leverage',s.rules.leverage+'x isolated simulation'],['Reward:risk',s.rules.reward_risk+':1'],['Minimum equity',s.rules.equity_floor==null?'Disabled':money(s.rules.equity_floor)],['Daily realized P&L',money(s.day_pnl)]]);
-let p=s.position;if(p)details(el('position'),[['Market',p.symbol||s.symbol],['Direction',p.side],['Entry',price(p.entry)],['Stop-loss',price(p.stop)],['Take-profit',price(p.target)],['Margin',money(p.margin)],['Planned risk',money(p.risk)]]);else{el('position').className='muted';set('position','No open position. Waiting for a valid setup.')}
+let p=s.position;if(p){let rows=[['Market',p.symbol||s.symbol],['Direction',p.side],['Entry',price(p.entry)],['Stop-loss',price(p.stop)],['Take-profit',price(p.target)],['Margin',money(p.margin)],['Planned risk',money(p.risk)]];
+if(s.smart_enabled){const q=s.smart_scan?.quote, v=q?(p.direction===1?q.bid:q.ask):null;rows.push(['Live exit-side quote',v==null?'—':price(v)+' USD'],['Quote updated',q?localTime(q.time_ms/1000):'—'],['Quote freshness',s.smart_scan?.quote_fresh?'Live':'Stale / awaiting quote'],['Estimated net position P&L',q?money(s.smart_scan.position_pnl):'—']);}
+details(el('position'),rows);}else{el('position').className='muted';set('position','No open position. Waiting for a valid setup.')}
 el('events').replaceChildren();for(let e of s.events.slice(-15).reverse()){let b=document.createElement('div'),t=document.createElement('time');b.className='log';t.textContent=time(e.time);b.append(t,document.createTextNode(e.message));el('events').append(b)}el('journal').replaceChildren();for(let t of s.trades.slice(-100).reverse()){let row=document.createElement('tr');[time(t.closed),(t.symbol?t.symbol+' · ':'')+t.side,price(t.entry),price(t.exit),money(t.fees),money(t.pnl),t.reason].forEach((v,i)=>{let cell=document.createElement('td');cell.textContent=v;if(i===5)cell.className=t.pnl>=0?'positive':'negative';row.append(cell)});el('journal').append(row)}el('empty').hidden=s.trades.length>0;renderScan(s);draw(s.equity_curve)}
 async function refresh(){if(signingIn)return;const version=++refreshVersion;try{let r=await fetch('/api/status',{cache:'no-store'});if(r.status===401){signInAgain();return;}if(!r.ok)throw Error('Dashboard unavailable');const data=await r.json();if(version===refreshVersion)render(data)}catch(e){if(version!==refreshVersion)return;set('warning','Cannot connect to the bot. Check that Termux or the host is running.');set('scan-state','Dashboard disconnected');el('scan-state').className='scan-state negative';}}
 async function act(a){if(busy||signingIn)return;busy=true;++refreshVersion;for(let b of document.querySelectorAll('button'))b.disabled=true;try{let r=await fetch('/api/control/'+a,{method:'POST',headers:{'X-Bot-Action':'1','X-Paper-Account':last?.active_account_id||''}});if(r.status===401){signInAgain();return;}if(!r.ok)throw Error('Action refused');}catch(e){alert('Control request failed. Check connection and bot state.')}finally{busy=false;await refresh()}}

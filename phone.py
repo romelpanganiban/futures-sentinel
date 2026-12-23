@@ -16,6 +16,7 @@ from advisor import make_review
 from activity import FeedActivity
 from multi import MultiTimeframeEngine
 from engine import PaperEngine
+from scanner import BaselineWatchlist, MultiWatchlist, poll_watchlist
 from paper_accounts import PaperAccounts, AccountError, scope_path, scope_lease
 from market import DEMO_START, demo_candle, mexc_candles, coins_candles, describe_feed_error
 
@@ -23,7 +24,7 @@ ROOT = Path(__file__).resolve().parent
 
 
 class PhoneBot:
-    def __init__(self, feed="demo", symbol="BTC_USDT", state_dir=None, review=None, strategy="baseline"):
+    def __init__(self, feed="demo", symbol="BTC_USDT", state_dir=None, review=None, strategy="baseline", scanner=False):
         if feed not in ("demo", "mexc", "coins"):
             raise ValueError("Unsupported feed")
         if not re.fullmatch(r"[A-Z0-9]{2,20}_USDT", symbol):
@@ -32,13 +33,15 @@ class PhoneBot:
             raise ValueError("Multi strategy is available only with Coins.ph spot-proxy paper data")
         self.feed, self.symbol, self.review = feed, symbol, review
         self.strategy=strategy
-        engine_class=MultiTimeframeEngine if strategy=="multi" else PaperEngine
+        self.scanner=scanner
+        if scanner and feed=="demo":raise ValueError("Watchlist requires a real public data feed.")
+        engine_class=(MultiWatchlist if strategy=="multi" else BaselineWatchlist) if scanner else (MultiTimeframeEngine if strategy=="multi" else PaperEngine)
         self.seconds=engine_class.bar_seconds
         self.lock = threading.RLock()
-        self.state = scope_path(state_dir or ROOT / "state" / "phone", feed, symbol, strategy)
+        self.state = scope_path(state_dir or ROOT / "state" / "phone", feed, symbol, strategy, scanner)
         self.accounts = PaperAccounts(self.state, engine_class)
         self.engine = self.accounts.engine
-        self.error = None
+        self.error = "Waiting for first watchlist scan." if scanner else None
         self.last_poll = None
         self.activity = FeedActivity(candle_minutes=self.seconds//60)
         if feed == "demo" and not self.engine.s["history"]:
@@ -63,6 +66,25 @@ class PhoneBot:
             if before!=self.accounts.active_id:
                 self.activity=FeedActivity(candle_minutes=self.seconds//60)
                 self.last_poll=None
+                if self.scanner:self.error="Account changed; waiting for new market data."
+            return {"ok":True,"mode":"PAPER"}
+
+    def configure(self, body, watchlist=False):
+        with self.lock:
+            keys={"expected_id","symbols"} if watchlist else {"expected_id","reward_risk","equity_floor","acknowledge"}
+            if set(body)!=keys:raise AccountError("Invalid settings fields.")
+            if body["expected_id"]!=self.accounts.active_id:raise AccountError("Active account changed. Refresh.",409)
+            try:
+                if watchlist:
+                    if not self.scanner:raise ValueError("Start in watchlist mode first.")
+                    self.engine.configure_watchlist(body["symbols"])
+                    self.activity=FeedActivity(candle_minutes=self.seconds//60)
+                    self.last_poll=None
+                    self.error="Watchlist changed; waiting for new market data."
+                else:
+                    self.engine.configure_risk(body["reward_risk"],body["equity_floor"],body["acknowledge"])
+            except ValueError as exc:raise AccountError(str(exc),409) from exc
+            self.save()
             return {"ok":True,"mode":"PAPER"}
 
     def tick(self, count=1):
@@ -71,6 +93,15 @@ class PhoneBot:
             processed=0
             try:
                 last = self.engine.s["last_time"]
+                if self.scanner:
+                    def fetch(symbol,last,now):
+                        if self.strategy=="multi":return coins_candles(symbol,last,now=now,interval="5m")
+                        return (mexc_candles if self.feed=="mexc" else coins_candles)(symbol,last,now=now)
+                    processed,self.error=poll_watchlist(self.engine,fetch,int(time.time()),self.review)
+                    self.save()
+                    if not self.error:self.last_poll=int(time.time())
+                    self.activity.finish(processed,error=self.error)
+                    return
                 if self.feed == "demo":
                     i = (last - DEMO_START) // 900 + 1 if last else 0
                     for j in range(count):
@@ -104,7 +135,7 @@ class PhoneBot:
     def status(self):
         with self.lock:
             data = self.engine.status()
-            data.update(feed=self.feed, symbol=self.symbol if self.feed != "demo" else "DEMO_USDT",
+            data.update(feed=self.feed, symbol=self.engine.s["focus_symbol"] if self.scanner else self.symbol if self.feed != "demo" else "DEMO_USDT",
                         error=self.error, ai_review=bool(self.review), last_poll=self.last_poll,
                         activity=self.activity.status(),server_time=int(time.time()),poll_interval=4 if self.feed=='demo' else 30)
             data.update(self.accounts.status_fields())
@@ -122,9 +153,10 @@ class PhoneBot:
             elif action == "pause":
                 self.engine.pause(True)
             elif action == "resume":
-                if self.error:
+                if self.error or self.engine.s["account_halted"]:
                     return 409
-                self.engine.pause(False)
+                try:self.engine.pause(False)
+                except ValueError:return 409
             else:
                 return 404
             self.save()
@@ -249,14 +281,16 @@ def make_server(bot, password, port=8080):
             if self.headers.get("X-Bot-Action") != "1":
                 self.respond(403, {"error": "Action header required"})
                 return
-            if self.path in ("/api/paper/accounts","/api/paper/select"):
+            if self.path in ("/api/paper/accounts","/api/paper/select","/api/paper/risk","/api/paper/watchlist"):
                 try:
                     length=int(self.headers.get("Content-Length","0"))
                     if not 0<length<=8192 or self.headers.get("Transfer-Encoding") or self.headers.get("Content-Type","").split(";")[0].strip()!="application/json":
                         raise ValueError("Invalid JSON request")
                     body=json.loads(self.rfile.read(length))
                     if type(body) is not dict:raise ValueError("Invalid JSON object")
-                    result=bot.create_account(body) if self.path.endswith("accounts") else bot.select_account(body)
+                    if self.path.endswith("accounts"):result=bot.create_account(body)
+                    elif self.path.endswith("select"):result=bot.select_account(body)
+                    else:result=bot.configure(body,watchlist=self.path.endswith("watchlist"))
                     self.respond(200,result)
                 except AccountError as exc:
                     self.respond(exc.status,{"error":str(exc)})
@@ -286,9 +320,10 @@ def main():
     strategy=os.getenv("BOT_STRATEGY","baseline").lower()
     if feed not in ("demo","mexc","coins") or not re.fullmatch(r"[A-Z0-9]{2,20}_USDT",symbol) or strategy not in ("baseline","multi"):
         raise SystemExit("Invalid paper configuration.")
-    with scope_lease(scope_path(ROOT / "state" / "phone",feed,symbol,strategy)):
+    scanner=os.getenv("BOT_SCANNER","0")=="1"
+    with scope_lease(scope_path(ROOT / "state" / "phone",feed,symbol,strategy,scanner)):
         bot = PhoneBot(feed, symbol,
-                       review=make_review(),strategy=strategy)
+                       review=make_review(),strategy=strategy,scanner=scanner)
         server = make_server(bot, password, int(os.getenv("BOT_PORT", "8080")))
         stop = threading.Event()
 

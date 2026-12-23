@@ -18,7 +18,8 @@ from multi import MultiTimeframeEngine
 from engine import PaperEngine
 from scanner import select_engine, poll_watchlist
 from smart import SmartEngine, SmartRunner, MIN_VOLUME
-from mexc_smart import MexcSmartEngine, MexcSmartRunner
+from mexc_smart import MexcSmartRunner
+from portfolio import MexcPortfolioEngine, MexcPortfolioRunner
 from paper_alerts import make_alert_worker
 from paper_accounts import PaperAccounts, AccountError, scope_path, scope_lease
 from market import DEMO_START, demo_candle, mexc_candles, coins_candles, describe_feed_error, MarketCatalog, hyperliquid_candles, HyperliquidReference, valid_feed_symbol
@@ -44,7 +45,7 @@ class PhoneBot:
         self.catalog=MarketCatalog(feed) if scanner and not smart else None
         self.reference=HyperliquidReference() if feed=="hyperliquid" and not smart else None
         if scanner and feed=="demo":raise ValueError("Watchlist requires a real public data feed.")
-        engine_class=(MexcSmartEngine if feed=="mexc" else SmartEngine) if smart else select_engine(feed,strategy,scanner)
+        engine_class=(MexcPortfolioEngine if feed=="mexc" else SmartEngine) if smart else select_engine(feed,strategy,scanner)
         self.seconds=engine_class.bar_seconds
         self.lock = threading.RLock()
         self.state = scope_path(state_dir or ROOT / "state" / "phone", feed, symbol, strategy, "smart" if smart else scanner)
@@ -53,7 +54,7 @@ class PhoneBot:
         self.error = "Waiting for first market-data check." if scanner or feed=="hyperliquid" else None
         self.last_poll = None
         self.activity = FeedActivity(candle_minutes=self.seconds//60)
-        self.runner=(MexcSmartRunner if feed=="mexc" else SmartRunner)(self.lock,lambda:self.engine,self.save,review,min_volume,
+        self.runner=(MexcPortfolioRunner if feed=="mexc" else SmartRunner)(self.lock,lambda:self.engine,self.save,review,min_volume,
             **({"auto_recover":auto_recover} if feed=="mexc" else {})) if smart else None
         self.alerts=None
         if feed == "demo" and not self.engine.s["history"]:
@@ -85,7 +86,8 @@ class PhoneBot:
     def configure(self, body, watchlist=False):
         with self.lock:
             keys={"expected_id","symbols"} if watchlist else {"expected_id","reward_risk","equity_floor","acknowledge"}
-            if set(body)!=keys:raise AccountError("Invalid settings fields.")
+            portfolio = not watchlist and isinstance(self.engine, MexcPortfolioEngine) and set(body)==keys|{"max_positions"}
+            if set(body)!=keys and not portfolio:raise AccountError("Invalid settings fields.")
             if body["expected_id"]!=self.accounts.active_id:raise AccountError("Active account changed. Refresh.",409)
             try:
                 if watchlist:
@@ -96,7 +98,8 @@ class PhoneBot:
                     self.last_poll=None
                     self.error="Watchlist changed; waiting for new market data."
                 else:
-                    self.engine.configure_risk(body["reward_risk"],body["equity_floor"],body["acknowledge"])
+                    self.engine.configure_risk(body["reward_risk"],body["equity_floor"],body["acknowledge"],
+                                               **({"max_positions":body["max_positions"]} if portfolio else {}))
                     if isinstance(self.runner,MexcSmartRunner):self.runner.cancel_recovery()
             except ValueError as exc:raise AccountError(str(exc),409) from exc
             self.save()

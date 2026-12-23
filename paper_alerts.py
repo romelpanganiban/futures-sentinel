@@ -110,7 +110,7 @@ def is_alert(message):
     lower=message.lower()
     return (message.startswith(("Paper LONG opened;","Paper SHORT opened;","Paper position closed:",
                                "Account equity protection triggered","Paper auto-recovery ",
-                               "Paper exit triggered","New entries paused;","New paper entries enabled."))
+                               "Paper exit triggered","Combined paper daily loss cutoff","New entries paused;","New paper entries enabled."))
             or ("paused" in lower and any(x in lower for x in
                 ("market-data","quote","market data","rate limit","refused access","scanner","candle","mexc","perpetual"))))
 

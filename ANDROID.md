@@ -211,3 +211,20 @@ the launch command. Notifications include virtual trade/safety events
 only and do not accept remote commands. They may be delayed, lost or
 duplicated during outages; inspect dashboard queue/lost counts. No funds
 or live exchange orders connected.
+
+## Two-position paper portfolio (MEXC smart only)
+
+Run the same native MEXC launch command above. While paused and fully flat,
+open **Paper risk protection**, set a positive equity floor, choose
+**2 · Shared portfolio** under Simultaneous positions, and save before starting.
+Single position is still the default; the selection persists per paper account.
+Two symbols can share one wallet with admission ceilings of 32% margin per
+position, 64% in total, 1% planned loss per entry, 2% combined reserved risk,
+and the existing 3% daily loss budget and 2x leverage. Sizes may be smaller.
+Both stop/target quotes appear in the dashboard. Quote polling rotates between
+symbols, approximately 2 seconds plus latency per request, not per symbol.
+Combined equity protection cancels the candidate and latches every paper exit
+until a valid sufficiently liquid quote arrives. It cannot guarantee a floor
+through outages or gaps. Do not restart an older revision while the portfolio
+has open positions. Funding and liquidation are not modeled; no real funds
+or orders are connected.

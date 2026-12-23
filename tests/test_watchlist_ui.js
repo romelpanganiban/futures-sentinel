@@ -91,3 +91,28 @@ assert.match(unattended,/Blocked · local setup needed/);
 assert.match(unattended,/Queued alerts 3/);
 assert.match(nodes['alert-warning'].textContent,/Pause entries cancels automatic recovery/);
 console.log('Watchlist UI event harness passed: add/remove draft, poll persistence, selected market view, edit lock, perpetual reference, price units and smart coverage.');
+
+// MEXC portfolio mode: two markets and independent quote state.
+state.portfolio={max_positions:2,used_margin:55,available_margin_estimate:43,
+  reserved_risk:1.9,margin_per_position:.32,total_margin_fraction:.64,total_risk_fraction:.02,
+  positions:[
+    {symbol:'STRK_USDT',side:'LONG',direction:1,entry:.05,stop:.049,target:.052,margin:27,risk:.95},
+    {symbol:'BTC_USDT',side:'SHORT',direction:-1,entry:47000,stop:47500,target:46000,margin:28,risk:.95}
+  ]};
+state.position=state.portfolio.positions[0];
+state.smart_scan.position_quotes={
+  STRK_USDT:{quote:{bid:.051,ask:.0511,time_ms:1000000},quote_fresh:true,position_pnl:.9},
+  BTC_USDT:{quote:{bid:46900,ask:46910,time_ms:980000},quote_fresh:false,position_pnl:.2}
+};
+vm.runInContext('riskDirty=false;renderSettings(fixture);renderPositions(fixture)',ctx);
+assert.equal(nodes['portfolio-mode-label'].hidden,false);
+assert.equal(nodes['max-positions'].value,'2');
+assert.equal(nodes['max-positions'].disabled,true);
+assert.equal(nodes['save-risk'].disabled,true);
+assert.equal(nodes['position'].children.length,2);
+assert.match(nodes['watchlist-note'].textContent,/up to 2 open position/);
+assert.match(nodes['portfolio-summary'].children[0].children[1].textContent,/2 \/ 2/);
+const summaries=nodes['position'].children.map(block=>block.children.map(row=>row.children.map(n=>n.textContent).join(' ')).join(' '));
+assert.match(summaries[0],/STRK_USDT.*Quote freshness Live/);
+assert.match(summaries[1],/BTC_USDT.*Quote freshness Stale/);
+console.log('Portfolio UI harness passed: shared slots, separate positions and freshness, edit lock.');

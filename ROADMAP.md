@@ -115,3 +115,27 @@ The shared-wallet scanner, dashboard watchlist editor, 2:1/3:1 setting and optio
 Test the Paper accounts panel on the owner's Windows PC and Android device. Fix the Windows login experience (Phase 1), verify it with tests, then validate the chosen STRK paper market-data feed. Continue collecting paper evidence before evaluating any actual exchange execution.
 
 See [README.md](README.md) for startup commands, current risk assumptions, existing tests and detailed live-readiness limitations, and [ANDROID.md](ANDROID.md) for Android setup.
+
+## Smart scanner / live quote paper execution
+
+- [x] Opt-in automatic discovery of supported Hyperliquid native perpetuals;
+  configurable 24h turnover filter, fair rate-budgeted batches, current candle
+  coverage counters and one selected market detail view.
+- [x] Independent public best bid/ask WebSocket for queued or held market.
+  Closed-candle strategy retained; simulated entry on fresh quote with gap,
+  spread, sizing and account risk gates; stops, targets and equity floor
+  evaluated as fresh quotes arrive. Shared wallet, single position, sequential
+  selection and persisted consumed setups. No real order path.
+- [x] Retain older watchlist wallets unchanged; dedicated smart account scope,
+  same configurable 2:1/3:1 reward:risk and absolute equity protection. Network
+  and quote freshness gates; reconnect and manual resume after failures.
+- [ ] Owner device smoke test: install websocket-client on Termux, verify
+  metadata coverage and BBO access, actual network latency, startup warm-up,
+  interrupted service and account persistence. Verify mobile visual layout.
+- [ ] Improve broad-market coverage and efficiency via candle streaming or
+  incremental aggregation, validated against REST closed candles. Current
+  scanner's rotating batches may miss opportunities; no claim of higher
+  win rate or validated profitability.
+- [ ] Model depth-aware exits, venue fees/funding, contract rounding,
+  liquidation and offline gap behavior; compare out-of-sample paper results
+  after costs. Real execution remains locked.

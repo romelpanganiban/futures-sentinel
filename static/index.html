@@ -7,7 +7,7 @@
 .tf-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:14px 0}.tf-card{padding:12px;background:#101822;border:1px solid var(--line);border-radius:10px;min-width:0}.tf-card b{display:block;font-size:16px;margin:4px 0;overflow-wrap:anywhere}.tf-card .muted{line-height:1.5}.tf-grid[hidden]{display:none}@media(max-width:420px){.tf-grid{grid-template-columns:1fr}.tf-card{padding:10px}}
 
 .account-form{display:flex;flex-wrap:wrap;align-items:end;gap:10px;margin:10px 0 16px}.account-form label{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--muted);flex:1;min-width:130px}.account-form input{min-height:44px;width:100%;background:#101822;border:1px solid var(--line);border-radius:9px;padding:9px 10px;color:#ecf3fa;font:inherit}.account-form button{flex-shrink:0}.account-table .active-account{color:var(--green);font-weight:700}.account-table button{padding:5px 10px;min-height:36px}.account-note{margin:8px 0;color:var(--muted);font-size:12px}.account-message{min-height:18px;font-size:12px;color:var(--gold)}
-[hidden]{display:none!important}#runstate{white-space:normal;text-align:center;max-width:48%}select#reward-risk{background:#111923;color:inherit;border:1px solid #2a3946;border-radius:8px;padding:12px;min-height:44px;width:100%;font:inherit}#acknowledge-halt{width:auto;min-height:0;display:inline-block}#watchlist-symbols{width:100%}
+[hidden]{display:none!important}#runstate{white-space:normal;text-align:center;max-width:48%}select#reward-risk,select#watchlist-add-select,select#market-view{background:#111923;color:inherit;border:1px solid #2a3946;border-radius:8px;padding:12px;min-height:44px;width:100%;font:inherit}#acknowledge-halt{width:auto;min-height:0;display:inline-block}.watch-chips{display:flex;flex-wrap:wrap;gap:7px;margin:9px 0 13px}.watch-chip{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);padding:4px 7px 4px 10px;border-radius:999px;background:#101822;max-width:100%;font-weight:600}.watch-chip button{padding:4px 9px;min-height:34px;border-radius:999px}.watch-chip small{font-weight:400;color:var(--muted)}.watchlist-add{flex:1;min-width:155px}.watchlist-row{display:flex;gap:8px;align-items:end;flex-wrap:wrap}.watchlist-row label{display:block;font-size:12px;color:var(--muted);min-width:0}.scan-view{margin:8px 0 13px}.scan-view label{display:block;margin-bottom:4px}.watchlist-compact{table-layout:fixed;white-space:normal}.watchlist-compact td,.watchlist-compact th{padding:8px 5px;overflow-wrap:anywhere}.watchlist-compact th:first-child{width:27%}.watchlist-compact th:nth-child(2){width:33%}.watchlist-compact th:nth-child(3){width:15%}.watchlist-compact th:last-child{width:25%}.watchlist-compact .muted{display:block;font-size:10px}
 </style></head><body><main>
 <header><div><h1>Futures Sentinel</h1><span id="feed" class="sub">Connecting…</span></div><span class="pill">PAPER ONLY</span></header>
 <section class="panel"><div class="topline"><div><span id="account-label" class="muted">Simulated account equity</span><div id="equity" class="big">—</div><div id="pnl">—</div></div><div id="runstate" class="pill">Connecting</div></div>
@@ -37,17 +37,22 @@
 </section>
 <section class="panel" id="watchlist-panel" hidden aria-label="Market watchlist">
 <div class="topline"><h2>Market watchlist</h2><span id="watchlist-count" class="muted">Loading…</span></div>
-<form class="account-form" id="watchlist-form">
-<label>Symbols (1–10, comma or space separated)<input id="watchlist-symbols" placeholder="BTC_USDT, ETH_USDT, SOL_USDT" maxlength="240" required></label>
+<form id="watchlist-form">
+<div class="watchlist-row">
+<label class="watchlist-add">Add a market<select id="watchlist-add-select" aria-label="Select a coin to add"><option value="">Loading markets…</option></select></label>
+<button type="button" id="add-watchlist" disabled>Add coin</button>
+</div>
+<p id="catalog-status" class="muted">Loading provider market list…</p>
+<div id="watchlist-chips" class="watch-chips" aria-label="Selected markets"></div>
 <button type="submit" class="primary" id="save-watchlist" disabled>Save watchlist</button>
 </form>
-<p class="muted">One shared simulated wallet, one active position. All entry filters must pass. Volume ratio ranks simultaneous candidates; unsupported or stale markets are skipped. Edit only when paused and flat.</p>
+<p class="muted">One shared paper wallet. Only one position at a time. After closing, the bot rechecks the other markets and can queue another qualifying trade. Edit only when paused and flat.</p>
 <div id="watchlist-message" class="account-message" role="status"></div>
-<div class="scroll"><table><thead><tr><th>Market</th><th>Signal / data</th><th>Filters</th><th>Price</th><th>RSI</th><th>Closed candle (UTC)</th><th>Reason</th></tr></thead><tbody id="watchlist-rows"></tbody></table></div>
+<div class="scroll"><table class="watchlist-compact"><thead><tr><th>Market</th><th>Signal / data</th><th>Filters</th><th>Price</th></tr></thead><tbody id="watchlist-rows"></tbody></table></div>
 </section>
 <div class="grid"><section class="panel"><h2>Bot controls</h2><div id="signal" class="status muted">Waiting for data</div><div class="controls"><button class="primary" id="resume" onclick="act('resume')">Start paper bot</button><button id="pause" onclick="act('pause')">Pause entries</button><button id="step" onclick="act('step')">Advance demo 30 bars</button></div><div id="warning" class="notice" role="status">Live orders locked. No real funds connected.</div></section>
 <section class="panel"><div class="topline"><h2>Market scan</h2><span id="scan-state" class="scan-state">Waiting for check</span></div>
-<div id="scan-health" class="rows"></div><p id="scan-reason" class="scan-copy">Waiting for a completed candle to analyze.</p>
+<div class="scan-view" id="market-view-panel" hidden><label for="market-view" class="muted">View market details</label><select id="market-view"><option value="">Auto · bot focus</option></select><p id="market-view-note" class="muted"></p></div><div id="scan-health" class="rows"></div><p id="scan-reason" class="scan-copy">Waiting for a completed candle to analyze.</p>
 <div id="scan-indicators" class="rows"></div>
 <div id="tf-stages" class="tf-grid" hidden>
 <div class="tf-card"><div class="muted">1H · trend confirmation</div><b id="tf-hour">—</b><div id="tf-hour-em" class="muted">EMA 9 / 21: —</div></div>
@@ -110,6 +115,14 @@ function renderRsi(f,checks){
   set('rsi-explain',help+' RSI alone does not open a position; all entry and risk filters must pass.');
 }
 function renderScan(s){
+  const selected=s.scanner_enabled?(marketView||s.focus_symbol):s.symbol;
+  const view=s.scanner_enabled?s.market_details?.[selected]:null;
+  if(s.scanner_enabled&&view){
+    s={...s,history:view.candle?[view.candle]:[],analysis_log:view.latest?[view.latest]:[],
+       last_signal:view.signal,pending:s.pending?.symbol===selected?s.pending:null};
+  }
+  el('market-view-panel').hidden=!s.scanner_enabled;
+  set('market-view-note',s.scanner_enabled?'Viewing '+selected+' · trading focus '+s.focus_symbol+(view?.error?' · data unavailable':''):'');
   const a=s.activity||{}, entries=s.analysis_log||[], latest=entries[entries.length-1], f=latest?.indicators;
   const multi=s.strategy==='multi', meta=latest?.timeframes||{}, minutes=(s.bar_seconds||900)/60;
   el('tf-stages').hidden=!multi;
@@ -129,7 +142,7 @@ function renderScan(s){
   el('scan-state').className='scan-state '+(s.error?'negative':healthy&&!partial?'positive':'muted');
   details(el('scan-health'),[['Last successful check',localTime(a.last_success)],['Last attempt',localTime(a.last_attempt)],['Checks this session',String(a.attempts||0)],['Completed checks',String(a.successes||0)],['Failed checks',String(a.errors||0)],['Age of data check',age===null?'—':age+' s']]);
   const current=s.history?.[s.history.length-1];
-  set('scan-reason',latest?.reason||'Waiting for a new completed candle. Prior paper history retained.');
+  set('scan-reason',view?.error||latest?.reason||'Waiting for a new completed candle. Prior paper history retained.');
   details(el('scan-indicators'),[['Last closed '+minutes+'m price',current?price(current.close)+' USDT':'—'],['Technical signal',s.last_signal||'—'],['EMA 9 (15m)',f?price(f.ema9):'—'],['EMA 21 (15m)',f?price(f.ema21):'—'],['Volume ratio (15m)',f?metric(f.volume_ratio)+'×':'—'],['ATR / price (15m)',f?metric(f.atr/(f.setup_price||f.price)*100)+'%':'—'],['Pending candidate',s.pending?s.pending.side:'None']]);
   renderRsi(f,latest?.checks||[]);
   const checks=el('scan-checks');checks.replaceChildren();
@@ -188,12 +201,18 @@ el('account-form').addEventListener('submit',async event=>{
   if(ok){el('new-account-name').value='';set('account-message','Paper account saved. Select Switch to activate it. Existing history is unchanged.');}
 });
 
-let settingsAccount=null,riskKey=null,watchKey=null,riskDirty=false,watchDirty=false;
+let settingsAccount=null,riskKey=null,watchKey=null,riskDirty=false,watchDirty=false,watchDraft=[],marketView="",marketViewKey=null,catalogKey=null;
 for(const id of ['reward-risk','equity-floor','acknowledge-halt'])el(id).addEventListener('input',()=>riskDirty=true);
-el('watchlist-symbols').addEventListener('input',()=>watchDirty=true);
+el('market-view').addEventListener('change',()=>{marketView=el('market-view').value;if(last)renderScan(last)});
+el('watchlist-add-select').addEventListener('change',()=>{if(last)renderSettings(last)});
+el('add-watchlist').addEventListener('click',()=>{
+  if(!last||busy||!last.paused||last.position||last.pending||watchDraft.length>=10)return;
+  const symbol=el('watchlist-add-select').value;if(!symbol||watchDraft.includes(symbol))return;
+  watchDraft=[...watchDraft,symbol];watchDirty=true;renderSettings(last);
+});
 function renderSettings(s){
   const changed=settingsAccount!==s.active_account_id;
-  if(changed){settingsAccount=s.active_account_id;riskDirty=false;watchDirty=false;set('risk-message','');set('watchlist-message','');}
+  if(changed){settingsAccount=s.active_account_id;riskDirty=false;watchDirty=false;marketView='';marketViewKey=null;catalogKey=null;set('risk-message','');set('watchlist-message','');}
   const rk=JSON.stringify([s.rules.reward_risk,s.rules.equity_floor,s.account_halted]);
   if(changed||(!riskDirty&&rk!==riskKey)){el('reward-risk').value=String(s.rules.reward_risk);el('equity-floor').value=s.rules.equity_floor??'';el('acknowledge-halt').checked=false;}
   riskKey=rk;
@@ -205,15 +224,49 @@ function renderSettings(s){
   el('watchlist-panel').hidden=!s.scanner_enabled;
   if(!s.scanner_enabled)return;
   const wk=(s.watchlist||[]).join(', ');
-  if(changed||(!watchDirty&&wk!==watchKey))el('watchlist-symbols').value=wk;
+  if(changed||(!watchDirty&&wk!==watchKey))watchDraft=[...(s.watchlist||[])];
   watchKey=wk;
-  el('save-watchlist').disabled=!editable;
-  set('watchlist-count',(s.watchlist||[]).length+' / 10 · focus '+s.focus_symbol);
+  el('save-watchlist').disabled=!editable||watchDraft.length<1||watchDraft.length>10;
+  set('watchlist-count',watchDraft.length+' / 10 · '+(watchDirty?'unsaved changes':'saved'));
+  const catalog=s.market_catalog||{symbols:[],verified:false};
+  const available=catalog.symbols||[];
+  set('catalog-status',catalog.verified?'Provider lists '+available.length+' active USDT markets. Candle availability is checked separately.':
+      catalog.error?(catalog.last_success?'Listing refresh failed; choices use last retrieved list. ':'Listing unavailable; choices are unverified suggestions. ')+catalog.error:'Checking provider market list; suggestions are unverified until confirmed.');
+  const optKey=JSON.stringify([available,watchDraft,catalog.verified]);
+  const selector=el('watchlist-add-select');
+  if(optKey!==catalogKey){
+    const old=selector.value;selector.replaceChildren();
+    const hint=document.createElement('option');hint.value='';hint.textContent='Choose a coin';selector.append(hint);
+    for(const symbol of available.filter(x=>!watchDraft.includes(x))){const o=document.createElement('option');o.value=symbol;o.textContent=symbol.replace('_',' / ');selector.append(o);}
+    if(available.includes(old)&&!watchDraft.includes(old))selector.value=old;
+    catalogKey=optKey;
+  }
+  selector.disabled=!editable||watchDraft.length>=10;
+  el('add-watchlist').disabled=selector.disabled||!selector.value;
+  const chips=el('watchlist-chips');chips.replaceChildren();
+  for(const symbol of watchDraft){
+    const chip=document.createElement('span');chip.className='watch-chip';chip.append(document.createTextNode(symbol.replace('_',' / ')));
+    if(catalog.verified&&!available.includes(symbol)){const note=document.createElement('small');note.textContent='Not listed';chip.append(note);}
+    const remove=document.createElement('button');remove.type='button';remove.disabled=!editable;remove.textContent='×';remove.setAttribute('aria-label','Remove '+symbol);
+    remove.onclick=()=>{watchDraft=watchDraft.filter(x=>x!==symbol);watchDirty=true;renderSettings(last);};chip.append(remove);chips.append(chip);
+  }
+  if(!watchDraft.length){const hint=document.createElement('span');hint.className='muted';hint.textContent='Add at least one market.';chips.append(hint);}
+  if(marketView&&!s.watchlist.includes(marketView))marketView='';
+  const viewKey=JSON.stringify(s.watchlist||[]);
+  if(viewKey!==marketViewKey){
+    const select=el('market-view');select.replaceChildren();const auto=document.createElement('option');auto.value='';auto.textContent='Auto · bot focus';select.append(auto);
+    for(const symbol of s.watchlist||[]){const o=document.createElement('option');o.value=symbol;o.textContent=symbol.replace('_',' / ');select.append(o);}
+    select.value=marketView;marketViewKey=viewKey;
+  }
   const target=el('watchlist-rows');target.replaceChildren();
   const rows=s.scan_rows?.length?s.scan_rows:(s.watchlist||[]).map(symbol=>({symbol,signal:'Waiting for data'}));
   for(const r of rows){const tr=document.createElement('tr');
-    for(const v of [r.symbol,r.signal,r.total?r.passes+'/'+r.total:'—',r.price==null?'—':price(r.price),metric(r.rsi),time(r.time),r.error||r.reason||'Waiting for next scan']){
-      const td=document.createElement('td');td.textContent=v;tr.append(td);
+    const occupied=s.position||s.pending,signal=r.signal,passing=signal==='LONG'||signal==='SHORT';
+    let note=r.error?'Feed unavailable':s.position?.symbol===r.symbol?'Active position':s.pending?.symbol===r.symbol?'Queued entry':passing&&occupied?'Waiting for wallet':passing&&s.paused?'Entries paused':passing&&!r.fresh?'Await fresh candle':passing?'Filters pass':'';
+    for(const [i,v] of [r.symbol,signal,r.total?r.passes+'/'+r.total:'—',r.price==null?'—':price(r.price)].entries()){
+      const td=document.createElement('td');td.textContent=v;
+      if(i===1&&note){const detail=document.createElement('small');detail.className='muted';detail.textContent=note;td.append(detail);}
+      tr.append(td);
     }target.append(tr);
   }
 }
@@ -226,7 +279,7 @@ el('risk-form').addEventListener('submit',async e=>{
 });
 el('watchlist-form').addEventListener('submit',async e=>{
   e.preventDefault();if(!last)return;
-  const symbols=el('watchlist-symbols').value.toUpperCase().split(/[,\s]+/).filter(Boolean).map(x=>x.replace('/','_'));
+  const symbols=[...watchDraft];
   const ok=await accountRequest('/api/paper/watchlist',{expected_id:last.active_account_id,symbols},'watchlist-message');
   if(ok){watchDirty=false;watchKey=null;set('watchlist-message','Watchlist saved. Wait for a successful feed scan before starting.');await refresh();}
 });

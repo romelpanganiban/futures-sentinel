@@ -524,3 +524,61 @@ venue eligibility, real fee/funding reconciliation, and an independent
 deployment review are still pending.
 
 Telegram setup reference: [official Bot API](https://core.telegram.org/bots/api).
+
+## Optional two-position MEXC paper portfolio
+
+In native **MEXC smart paper** mode only, choose **Paper risk protection →
+Simultaneous positions → 2 · Shared portfolio** while paused and completely
+flat. Enter a positive minimum account equity (e.g. 80 on a 100 virtual USDT
+account, or 8 on a 10 virtual USDT account), save, and explicitly start after
+healthy market-data checks. Single position remains the default; mode is saved
+per paper account. Existing single-position accounts and journals are preserved.
+The same settings work on Windows and Termux; no new dependency or environment
+variable is required. Other feeds retain their original one-position behavior.
+
+- One shared balance: a single pending candidate at a time, up to two distinct
+  held symbols, both LONG and SHORT supported. The scanner continues while
+  one slot is occupied; a closed trade releases margin, but a fresh eligible
+  setup and all existing entry filters are still required. No duplicate symbol
+  position or reuse of a consumed setup.
+- In two-position mode, entry sizing uses the smaller of wallet balance and
+  modeled equity, capped at 32% margin per position / 64% allocated margin
+  total, at most 2x leverage, 1% estimated planned loss per trade / 2% combined
+  reserved risk, and remaining 3% daily budget and equity-floor headroom.
+  These are conservative *entry admission* constraints, not promises of
+  loss ceilings: market moves change equity and risk, and actual allocated
+  margin may be much smaller. Lot size, spread, fees, slippage and displayed
+  liquidity can reduce or reject an entry. No fixed $32 allocation or use of
+  unearned gains as cash. The daily budget includes modeled unrealized P&L;
+  a breach pauses entries (existing stop/target monitoring continues).
+- The independent public depth worker rotates between held and queued
+  symbols, one request every ~2 seconds **plus request latency**. With two
+  active markets this means roughly four seconds plus both request durations
+  per symbol in healthy conditions, not a guaranteed real-time interval.
+  Each quote updates that position's exit-side estimate. All held quotes must
+  be fresh before a new entry. Rate limits/access refusal pause entries and
+  back off; another market's valid quotes can still manage existing exits
+  when the provider is reachable. No invented fills, even after an outage.
+- Combined equity is shared balance plus the sum of modeled open exit P&L,
+  including modeled closing fees/slippage. At the configured floor, cancel
+  the queued candidate, latch account halt, and latch closure for **every**
+  position. Each closure waits for that symbol's valid executable-side quote
+  with sufficient displayed size; even a price rebound does not cancel a
+  latched exit. Gaps, stale quotes, liquidity and outages can overshoot the
+  floor. This is not exchange-side protection. The dashboard displays
+  remaining slots, allocated and estimated available margin, combined reserved
+  risk, and individual stop/target/quote/freshness/P&L. Telegram entry/exit
+  events identify the symbol when alerts are enabled.
+- Restart pauses new entries and restores all saved simulated positions; wait
+  for fresh quotes and explicitly review before restarting. Account switching,
+  mode/risk edits and downgrades require paused, flat state with no candidate.
+  Multi-position state includes a compatibility marker that prevents older
+  single-position engines from loading it. To downgrade, pause, wait until
+  flat, switch back to single-position mode and save first. Back up
+  the stopped state directory before upgrades. No exchange API key/order
+  transport; funding/liquidation/full-depth execution remain unmodeled.
+
+Fixture tests cover shared sizing, reuse, two independent exits, floor latching,
+daily cutoff, stale quotes, quote rotation, interruptions, persistence and
+account switching. Actual device/network performance and profitability are
+unverified. Test in paper mode only.

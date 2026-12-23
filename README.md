@@ -315,3 +315,99 @@ Sources: [Philippine SEC advisory](https://www.sec.gov.ph/wp-content/uploads/202
 [account assets](https://www.mexc.com/api-docs/futures/account-and-trading-endpoints/get-all-account-assets),
 [open positions](https://www.mexc.com/api-docs/futures/account-and-trading-endpoints/get-open-positions),
 [current orders](https://www.mexc.com/api-docs/futures/account-and-trading-endpoints/get-current-orders).
+
+## Experimental MEXC-native smart paper mode (separate wallet)
+
+This opt-in experiment tests the existing 1h trend / 15m setup / 5m
+confirmation on MEXC USDT-settled perpetual price data. It does not change
+the Hyperliquid mode or connect any real account. This is not evidence of
+profitability or of legal/account eligibility.
+
+PowerShell (PC), from the repository after merging this update:
+
+```powershell
+git switch main
+git pull --ff-only
+$env:BOT_SCANNER="1"
+$env:BOT_SMART="1"
+$env:MARKET_FEED="mexc"
+$env:BOT_STRATEGY="multi"
+$env:AI_REVIEW="off"
+python phone.py
+```
+
+Before starting the dashboard, stop it and optionally run
+`python mexc_smart.py --check STRK_USDT` to verify public catalog, one
+closed-candle series and a timestamped order book on your network. This
+reports discovered/eligible counts and response timing without a paper fill.
+
+The Python standard-library dashboard above does not need a WebSocket
+dependency for MEXC smart mode. Open http://127.0.0.1:8080 with username
+`owner` and your local 16+ character dashboard password. Wait for valid
+candles and book data before enabling paper entries. FastAPI `app.py` also
+supports this configuration using its existing password and startup rules.
+A new MEXC smart USDT wallet is separate from the Hyperliquid, manual
+watchlist and baseline wallets; do not switch away from a held paper position.
+To reproduce the small-capital experiment, create/select a virtual 10 USDT
+account, pause while flat, set an 8 USDT floor and choose 2:1 or 3:1.
+The normal 1% planned risk, 3% daily budget, 2x leverage and 35% margin
+settings remain unchanged. This is a paper setup, not a deposit instruction.
+
+* Catalog and ticker GETs discover active linear USDT perps. Valid lot
+  metadata, a recent turnover timestamp, and the default 250,000 USDT
+  turnover filter determine eligibility. `BOT_SMART_MIN_VOLUME=0` disables
+  only the turnover threshold; unavailable metadata is still excluded.
+  Explicitly API-disabled contracts are not entry candidates. The public
+  catalog is not proof of account or jurisdiction-level API eligibility.
+* The scanner rotates up to 36 due contracts per batch, with candle request
+  starts paced at 4/s and a 5-second wait between scans (plus batch duration).
+  A 512-market history-cache cap limits memory; more markets may be
+  discovered/scanned than retained. A complete cycle can exceed five minutes,
+  and a signal can be missed. The first history load/catch-up cannot trade.
+  Report current coverage, not "all markets checked in real time."
+* A separate read-only REST depth worker polls the active/queued contract
+  about every 2 seconds **plus network latency**, never waits for a candle
+  to evaluate an exit. It also probes a focus/eligible symbol while flat.
+  It uses timestamped best bid/ask and converts displayed contract quantities
+  to base units. Wrong-symbol, crossed, malformed, duplicate and stale
+  quotes cannot generate fills. Rate limits and refused access pause entries;
+  no alternative venue, host, VPN or login fallback. A held paper stop is
+  evaluated only on the next valid observed snapshot after disruption.
+* Size rounds down to the allowed contract quantity step and is bound by
+  risk, margin, displayed liquidity and min/max contracts. The existing
+  1 USDT simulated notional minimum is intentionally kept even when an
+  exchange contract is smaller. Entry and exit fees use the greater of the
+  existing research fee or 0.08% per side (MEXC's published standard futures
+  API taker rate effective June 1, 2026; actual account/product fees can
+  differ). Slippage remains a modeled 0.05% per side.
+* Stop/target/floor monitoring uses the executable side of the next valid
+  snapshot: a long closes using bid, a short using ask, with modeled
+  slippage. If displayed top-level size cannot cover the entire exit,
+  the simulated exit is latched, entries are paused and the bot waits for a
+  full-size snapshot instead of inventing a complete fill. This is a
+  conservative research approximation, not a realistic multi-level sweep
+  or exchange-side protective order. A gap or outage can breach the floor.
+* **Funding cash flows, liquidation, mark-price order triggers, full-depth
+  execution and actual API/account fees remain unvalidated or unmodeled.**
+  Dashboard P&L is after modeled fees/slippage only, not fully net of all
+  trading costs. The public MEXC preflight and offline journal are separate
+  tools, not live integration. No real order, credential or deposit required.
+
+### Evaluate before judging the strategy
+
+Let both MEXC and the earlier paper strategy run on comparable dates with
+the same virtual starting balance and risk settings, separately. Record
+observed coverage, request latency, stale-feed incidents, skipped size/spread
+gates, trade count, win rate, average net win/loss, drawdown and expected
+value per trade. Do not infer a reliable edge from a few wins. Compare
+multiple market regimes, including funding costs and worse slippage, and
+avoid optimizing thresholds on the evaluation sample. A faster scanner
+can increase losing opportunities as easily as winning ones. No switch to
+live mode; independently verify venue/account authorization as described
+in the readiness section.
+
+Official references: [public market API](https://www.mexc.com/api-docs/futures/market-endpoints),
+[depth](https://www.mexc.com/api-docs/futures/market-endpoints/get-contract-order-book-depth),
+[closed candle fields](https://www.mexc.com/api-docs/futures/market-endpoints/get-candlestick-data),
+[ticker](https://www.mexc.com/api-docs/futures/market-endpoints/get-ticker-contract-market-data),
+[API fee schedule announcement](https://www.mexc.com/announcements/article/updates-to-api-futures-trading-fees-jun-1-2026-17827791535742).

@@ -158,3 +158,30 @@ does not offer an API sandbox. The actual live order lock is unchanged, and
 no deposit is necessary for these checks. Read-only account inspection
 details and caveats are in README.md. Never share API secrets or enable
 trade/withdrawal permissions for inspection.
+
+## Experimental MEXC-native smart paper mode
+
+Use this separate public MEXC USDT perpetual wallet only for research;
+Hyperliquid smart and old watchlist accounts remain available. Pause and wait
+until flat before switching. In Termux:
+
+```bash
+cd ~/futures-sentinel
+git switch main
+git pull --ff-only
+BOT_SCANNER=1 BOT_SMART=1 MARKET_FEED=mexc BOT_STRATEGY=multi AI_REVIEW=off python phone.py
+```
+
+Before launching, optionally run `python mexc_smart.py --check STRK_USDT`
+to test the public catalog, candles and depth on your own network.
+MEXC mode uses standard-library HTTPS polling; it does not require
+websocket-client. Open the local dashboard and wait for quote feed and
+candle coverage before manually starting paper entries. A separate quote
+worker checks open paper positions about every 2 seconds plus request
+latency, with bounded rotating candle batches. Full current market coverage
+and fill timing are not guaranteed; check the displayed counts and latency.
+The virtual account can be configured to 10 USDT with an 8 USDT floor, while
+flat. Fees use the published 0.08%/side API taker estimate, plus modeled
+slippage; funding is excluded. Android may suspend background networking.
+If the venue is unreachable, pause and report the error; do not bypass
+access restrictions. No account connection or real orders.

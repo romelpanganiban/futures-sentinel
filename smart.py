@@ -36,7 +36,7 @@ class Quote:
     ask_size: float
 
     def fresh(self,now):
-        return (valid_feed_symbol("hyperliquid",self.symbol) and type(self.time_ms) is int
+        return ((valid_feed_symbol("hyperliquid",self.symbol) or valid_feed_symbol("mexc",self.symbol)) and type(self.time_ms) is int
                 and -2 <= now-self.time_ms/1000 <= QUOTE_AGE
                 and all(math.isfinite(v) and v>0 for v in (self.bid,self.ask,self.bid_size,self.ask_size))
                 and self.bid<=self.ask)
@@ -85,11 +85,13 @@ def tick_candle(price,now):
 
 class SmartEngine(MultiTimeframeEngine):
     wallet_currency="USDC"
+    symbol_feed="hyperliquid"
+    default_symbol="BTC_PERP"
 
     def __init__(self,rules=None,state=None):
         from engine import Rules
         super().__init__(rules or Rules(),state)
-        self.s.setdefault("focus_symbol","BTC_PERP")
+        self.s.setdefault("focus_symbol",self.default_symbol)
         self.s.setdefault("smart_used",{})
         self.s.setdefault("live_quote",None)
 
@@ -119,7 +121,7 @@ class SmartEngine(MultiTimeframeEngine):
 
     def queue(self,symbol,features,stamp,history,now):
         s=self.s
-        if (not self.allowed(now) or not valid_feed_symbol("hyperliquid",symbol)
+        if (not self.allowed(now) or not valid_feed_symbol(self.symbol_feed,symbol)
                 or features["side"] not in ("LONG","SHORT") or stamp!=int(now)//300*300-300
                 or s["smart_used"].get(symbol)==features["setup_time"]):
             return False
@@ -139,6 +141,16 @@ class SmartEngine(MultiTimeframeEngine):
         if not curve or int(now)-curve[-1]["time"]>=5 or not s["position"]:
             if curve and curve[-1]["time"]==int(now):curve[-1]["value"]=eq
             else:s["equity_curve"]=(curve+[{"time":int(now),"value":eq}])[-500:]
+
+    def _open_quote(self,q,now,pending,entry,size):
+        super()._open(tick_candle(entry,now),pending,max_qty=size)
+
+    def _exit_quote(self,q,c,raw,reason):
+        super()._close(c,raw,reason+" · live quote")
+        return True
+
+    def _exit_reason(self,p,reason):
+        return reason
 
     def on_quote(self,q,now,entries_ready):
         """Called under account lock. Returns whether a valid quote was processed."""
@@ -163,7 +175,7 @@ class SmartEngine(MultiTimeframeEngine):
             entry=q.ask if side=="LONG" else q.bid
             size=q.ask_size if side=="LONG" else q.bid_size
             # Existing risk/ATR/gap rules, plus an entry-size cap from displayed BBO.
-            super()._open(tick_candle(entry,now),pending,max_qty=size)
+            self._open_quote(q,now,pending,entry,size)
             if s["position"]:
                 s["position"]["symbol"]=q.symbol
                 p=s["position"]
@@ -174,19 +186,22 @@ class SmartEngine(MultiTimeframeEngine):
             target_hit=raw>=p["target"] if d==1 else raw<=p["target"]
             reason=("Account equity floor" if self.floor_reached(self.equity(raw)) else
                     "Stop loss" if stop_hit else "Take profit" if target_hit else None)
+            reason=self._exit_reason(p,reason)
             if reason:
                 # Use the observed executable-side quote, not a fabricated stop-level fill.
-                super()._close(c,raw,reason+" · live quote")
-                s["trades"][-1]["symbol"]=q.symbol
-                s["live_quote"]=None
-                if reason=="Account equity floor" or self.floor_reached(s["balance"]):
-                    self.halt_account(int(now))
+                if self._exit_quote(q,c,raw,reason):
+                    s["trades"][-1]["symbol"]=q.symbol
+                    s["live_quote"]=None
+                    if reason=="Account equity floor" or self.floor_reached(s["balance"]):
+                        self.halt_account(int(now))
         self._record_equity(now)
         return True
 
 
 class SmartRunner:
-    """REST candle scans and a dedicated WS worker share only short state locks."""
+    """REST candle scans and a dedicated quote worker share only short state locks."""
+    scan_interval=SCAN_SECONDS
+
     def __init__(self,lock,get_engine,save,review=None,min_volume=MIN_VOLUME,
                  info=hyperliquid_info,fetch=hyperliquid_candles,clock=time.time):
         if not math.isfinite(min_volume) or not 0<=min_volume<=1e12:raise ValueError("Invalid smart minimum volume")
@@ -240,6 +255,12 @@ class SmartRunner:
             batch.append(symbol);cost+=weight
         return batch
 
+    def _load_catalog(self):
+        return parse_universe(self.info({"type":"metaAndAssetCtxs"})),None
+
+    def _set_catalog(self,universe,metadata):
+        self.universe=universe
+
     def scan(self):
         """One fair, budgeted scan batch. Network I/O never holds the state lock."""
         now=self.clock()
@@ -249,17 +270,17 @@ class SmartRunner:
             refresh=self.meta_attempt is None or now-self.meta_attempt>=60
             if refresh:self.meta_attempt=now
         if refresh:
-            try:universe=parse_universe(self.info({"type":"metaAndAssetCtxs"}))
+            try:universe,metadata=self._load_catalog()
             except Exception as exc:
                 with self.lock:
                     if self.get_engine() is not e:return 0,None
                     self.scan_error="Perpetual catalog unavailable. "+describe_feed_error(exc)
-                    if isinstance(exc,HTTPError) and exc.code==429:self.backoff_until=now+60
+                    if isinstance(exc,HTTPError) and exc.code in (401,403,429,451):self.backoff_until=now+60
                     self._pause(e,self.scan_error,now)
                     return 0,self.scan_error
             with self.lock:
                 if self.get_engine() is not e:return 0,None
-                self.universe=universe;self.meta_time=self.clock();self.scan_error=None
+                self._set_catalog(universe,metadata);self.meta_time=self.clock();self.scan_error=None
                 eligible=self.eligible()
                 for mapping in (self.rows,self.histories,self.attempted):
                     for symbol in set(mapping)-set(eligible):mapping.pop(symbol,None)
@@ -273,7 +294,7 @@ class SmartRunner:
             for s in batch:self.attempted[s]=now
         def fetch(symbol,stamp,t):
             return self.fetch(symbol,stamp,now=t,interval="5m")
-        results={};errors={};limited=False
+        results={};errors={};limited=False;denied=False
         if batch:
             with ThreadPoolExecutor(max_workers=min(4,len(batch))) as pool:
                 futures={s:pool.submit(_validated_fetch,fetch,s,last[s],int(now),300) for s in batch}
@@ -282,11 +303,12 @@ class SmartRunner:
                     except Exception as exc:
                         errors[s]=describe_feed_error(exc)
                         if isinstance(exc,HTTPError) and exc.code==429:limited=True
+                        if isinstance(exc,HTTPError) and exc.code in (401,403,451):denied=True
         with self.lock:
             if self.get_engine() is not e:return 0,None
             current=self.clock()
-            if limited:
-                self.backoff_until=current+60;self.scan_error="Provider rate limit; waiting 60 seconds."
+            if limited or denied:
+                self.backoff_until=current+60;self.scan_error=("Provider refused access; waiting 60 seconds without fallback." if denied else "Provider rate limit; waiting 60 seconds.")
                 self._pause(e,self.scan_error,current);return 0,self.scan_error
             if results:
                 self.last_success=current;self.scan_error=None
@@ -464,7 +486,8 @@ class SmartRunner:
                  "current":sum(r.get("time")==expected for r in rows),"batch":self.last_batch,
                  "min_volume":self.min_volume,"connected":self.connected,"error":self.ws_error,
                  "quote_fresh":quote_fresh,"quote":q if p and q and q["symbol"]==p["symbol"] else None,
-                 "position_pnl":e.equity()-e.s["balance"]-p["entry_fee"] if p else None}}
+                 "position_pnl":e.equity()-e.s["balance"]-p["entry_fee"] if p else None,
+                 "history_limit_markets":MAX_HISTORY_MARKETS}}
         focus=details[e.s["focus_symbol"]];data["last_signal"]=focus["signal"]
         data["analysis_log"]=[focus["latest"]] if focus["latest"] else []
         return data

@@ -164,3 +164,27 @@ See [README.md](README.md) for startup commands, current risk assumptions, exist
   verified reduce-only protections, actual execution and crash recovery tests,
   plus separately approved deployment. Keep real-trading lock; do not raise
   leverage to make a 10 USDT trial fit minimum contract size.
+
+## Experimental MEXC-native paper scanner checkpoint
+
+Development implementation for pull-request review; owner device validation
+and strategy effectiveness remain open.
+
+- [x] Add opt-in public native MEXC USDT perpetual discovery and 5m candle
+  history, 1h/15m/5m analysis, rotating paced batches and coverage metrics.
+  Retain separate Hyperliquid/legacy wallets and the existing strategy.
+- [x] Add independent timestamped REST order-book polling (~2 seconds plus
+  latency); contract-size conversions, lot rounding down, entry liquidity
+  cap, insufficient exit liquidity latch, stale/failure/rate-limit gates.
+  No candle-based execution in this mode, no real order transport.
+- [x] Preserve one shared virtual wallet, one position, configurable 2:1 or
+  3:1 reward:risk and optional equity floor. Model published standard 0.08%
+  API taker estimate per side and existing slippage (not account fee quotes).
+- [ ] Owner Windows/Android public endpoint smoke tests; measure actual full
+  catalog size, current 5m coverage, depth latency, throttling, and recovery.
+  The 512-market retained-history cap and rotating scan may miss opportunities.
+- [ ] Compare out-of-sample paper trade count, costs, expectancy, drawdown and
+  stability across market regimes. No claim of profitable performance.
+- [ ] Model actual funding, liquidation, mark triggers, full book depth and
+  reconciliation. Eligibility, authorization, separate execution design and
+  approval gates remain unresolved. Real execution stays locked.

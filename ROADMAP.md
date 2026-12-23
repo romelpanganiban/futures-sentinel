@@ -210,3 +210,25 @@ and strategy effectiveness remain open.
   fee/funding/liquidation, venue/account eligibility, out-of-sample performance
   review and separately approved deployment remain unresolved. Real execution
   stays locked.
+
+## MEXC shared multi-position paper portfolio
+
+- [x] Preserve legacy single-position default and existing account state.
+  Opt-in per-account two-position setting, paused/flat edits, separate
+  positions under one wallet, one candidate at a time, no duplicate symbol.
+- [x] Bound new allocations to 32% per-position and 64% total margin,
+  1% planned risk per entry and 2% combined reserve with shared daily and
+  equity-floor headroom; size down for estimated costs and lot constraints.
+- [x] Rotate public depth checks across active markets independently of
+  candle scans; individual exits, symbol-specific alerts, combined floor
+  exit latch, fresh quote gates, persistent open portfolio on restart.
+- [x] Dashboard shared margin/slots/reserve and independent position details;
+  deterministic portfolio regression and UI event harness coverage.
+- [ ] Owner Windows/Android paper smoke test, extended multi-market cost,
+  liquidity and correlation stress tests, real-data out-of-sample evaluation.
+- [ ] Actual funding, liquidation, exchange execution/eligibility and
+  protective-order reconciliation. Live trading remains locked.
+
+The earlier single-position milestones remain valid for the default and
+other data modes. Multi-position risk limits are admission checks and modeled
+exits only; they do not guarantee losses stay within a budget.

@@ -6,8 +6,8 @@ from fastapi import FastAPI, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from engine import PaperEngine
-from scanner import BaselineWatchlist, MultiWatchlist, poll_watchlist
-from market import demo_candle, DEMO_START, mexc_candles, coins_candles, describe_feed_error, MarketCatalog
+from scanner import select_engine, poll_watchlist
+from market import demo_candle, DEMO_START, mexc_candles, coins_candles, describe_feed_error, MarketCatalog, hyperliquid_candles, HyperliquidReference, valid_feed_symbol
 from advisor import make_review
 from activity import FeedActivity
 from multi import MultiTimeframeEngine
@@ -15,25 +15,26 @@ from paper_accounts import PaperAccounts, AccountError, scope_path, scope_lease
 
 ROOT=Path(__file__).resolve().parent
 MODE=os.getenv("MARKET_FEED","demo").lower()
-if MODE not in ("demo","mexc","coins"):raise RuntimeError("MARKET_FEED must be demo, mexc or coins")
-SYMBOL=os.getenv("COINS_SYMBOL" if MODE=="coins" else "MEXC_SYMBOL","BTC_USDT")
-if not re.fullmatch(r"[A-Z0-9]{2,20}_USDT",SYMBOL):raise RuntimeError("Invalid MEXC_SYMBOL")
+if MODE not in ("demo","mexc","coins","hyperliquid"):raise RuntimeError("MARKET_FEED must be demo, mexc, coins or hyperliquid")
+SYMBOL=os.getenv("HL_SYMBOL" if MODE=="hyperliquid" else "COINS_SYMBOL" if MODE=="coins" else "MEXC_SYMBOL","BTC_PERP" if MODE=="hyperliquid" else "BTC_USDT")
+if not valid_feed_symbol(MODE,SYMBOL):raise RuntimeError("Invalid market symbol")
 PASSWORD=os.getenv("DASHBOARD_PASSWORD","")
 if len(PASSWORD)<16:raise RuntimeError("Set DASHBOARD_PASSWORD to at least 16 characters.")
 STRATEGY=os.getenv("BOT_STRATEGY","baseline").lower()
-if STRATEGY not in ("baseline","multi") or (STRATEGY=="multi" and MODE!="coins"):
-    raise RuntimeError("Multi strategy is available only with Coins.ph spot-proxy paper data")
+if STRATEGY not in ("baseline","multi") or (STRATEGY=="multi" and MODE not in ("coins","hyperliquid")):
+    raise RuntimeError("Multi strategy requires Coins.ph spot proxy or Hyperliquid perpetual candles")
 SCANNER=os.getenv("BOT_SCANNER","0")=="1"
 catalog=MarketCatalog(MODE) if SCANNER else None
+reference=HyperliquidReference() if MODE=="hyperliquid" else None
 if SCANNER and MODE=="demo":raise RuntimeError("Watchlist requires a real public data feed.")
-ENGINE=(MultiWatchlist if STRATEGY=="multi" else BaselineWatchlist) if SCANNER else (MultiTimeframeEngine if STRATEGY=="multi" else PaperEngine)
+ENGINE=select_engine(MODE,STRATEGY,SCANNER)
 SECONDS=ENGINE.bar_seconds
 STATE=scope_path(os.getenv("BOT_STATE_DIR",str(ROOT/"state")),MODE,SYMBOL,STRATEGY,SCANNER)
 REVIEW=make_review()
 LOCK=threading.RLock()
 accounts=PaperAccounts(STATE,ENGINE)
 engine=accounts.engine
-error="Waiting for first watchlist scan." if SCANNER else None
+error="Waiting for first market-data check." if SCANNER or reference else None
 last_poll=None
 activity=FeedActivity(candle_minutes=SECONDS//60)
 
@@ -48,6 +49,7 @@ def tick(count=1):
         try:
             if SCANNER:
                 def fetch(symbol,last,now):
+                    if MODE=="hyperliquid":return hyperliquid_candles(symbol,last,now=now,interval="5m" if STRATEGY=="multi" else "15m")
                     if STRATEGY=="multi":return coins_candles(symbol,last,now=now,interval="5m")
                     return (mexc_candles if MODE=="mexc" else coins_candles)(symbol,last,now=now)
                 processed,error=poll_watchlist(engine,fetch,int(time.time()),REVIEW)
@@ -55,6 +57,7 @@ def tick(count=1):
                 if not error:last_poll=int(time.time())
                 activity.finish(processed,error=error)
                 catalog.refresh()
+                if reference:reference.refresh()
                 return error
             if MODE=="demo":
                 i=(engine.s["last_time"]-DEMO_START)//900+1 if engine.s["last_time"] else 0
@@ -62,7 +65,7 @@ def tick(count=1):
                     processed+=int(engine.process(demo_candle(i+j), REVIEW));save()
             else:
                 last=engine.s["last_time"]
-                bars=coins_candles(SYMBOL,last,interval="5m") if STRATEGY=="multi" else (mexc_candles if MODE=="mexc" else coins_candles)(SYMBOL,last)
+                bars=hyperliquid_candles(SYMBOL,last,interval="5m" if STRATEGY=="multi" else "15m") if MODE=="hyperliquid" else coins_candles(SYMBOL,last,interval="5m") if STRATEGY=="multi" else (mexc_candles if MODE=="mexc" else coins_candles)(SYMBOL,last)
                 now=int(time.time())
                 if not bars and (not last or now-last>SECONDS*2):
                     raise RuntimeError("No fresh completed candles")
@@ -76,6 +79,7 @@ def tick(count=1):
             error=None
             last_poll=int(time.time())
             activity.finish(processed)
+            if reference:reference.refresh()
         except Exception as exc:
             error=describe_feed_error(exc)+" New paper entries paused."
             activity.finish(processed,error=error)
@@ -137,6 +141,8 @@ def status():
                     server_time=int(time.time()),poll_interval=4 if MODE=='demo' else 30)
         data.update(accounts.status_fields())
         if catalog:data["market_catalog"]=catalog.status()
+        if reference:data["perpetual_reference"]=reference.status(engine.s["watchlist"] if SCANNER else [SYMBOL])
+        data["price_unit"]="USD" if MODE=="hyperliquid" else "USDT"
         return JSONResponse(data)
 
 @app.post("/api/paper/accounts",dependencies=[Depends(require),Depends(action_guard)])
@@ -160,7 +166,7 @@ def select_account(body:dict):
             if before!=accounts.active_id:
                 activity=FeedActivity(candle_minutes=SECONDS//60)
                 last_poll=None
-                if SCANNER:error="Account changed; waiting for new market data."
+                if SCANNER or reference:error="Account changed; waiting for new market data."
             return {"ok":True,"mode":"PAPER"}
         except AccountError as exc:
             raise HTTPException(exc.status,str(exc))

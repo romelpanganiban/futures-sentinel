@@ -14,7 +14,7 @@ MAX_ACCOUNTS = 50
 
 
 def scope_path(state_dir, feed, symbol, strategy, scanner=False):
-    return Path(state_dir) / (f"{feed}_{'WATCHLIST' if scanner else symbol if feed != 'demo' else 'DEMO'}" +
+    return Path(state_dir) / (f"{feed}_{'SMART' if scanner=='smart' else 'WATCHLIST' if scanner else symbol if feed != 'demo' else 'DEMO'}" +
                               ("_multi" if strategy == "multi" else "") + ".json")
 
 

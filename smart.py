@@ -208,13 +208,13 @@ class SmartRunner:
         self.lock=lock;self.get_engine=get_engine;self.save=save;self.review=review
         self.min_volume=min_volume;self.info=info;self.fetch=fetch;self.clock=clock
         self.universe={};self.histories={};self.rows={};self.attempted={}
-        self.meta_time=None;self.meta_attempt=None;self.last_success=None
+        self.meta_time=None;self.meta_attempt=None;self.last_success=None;self.last_network_candle_success=None
         self.scan_error=None;self.backoff_until=0;self.connected=False;self.ws_error=None
         self.last_batch=0;self.last_save=0;self.pending_started=None
         self.last_quote_ms={}
 
     def reset(self):
-        self.rows={};self.histories={};self.attempted={};self.last_success=None
+        self.rows={};self.histories={};self.attempted={};self.last_success=None;self.last_network_candle_success=None
         self.scan_error=None;self.last_batch=0
 
     def eligible(self):
@@ -311,7 +311,7 @@ class SmartRunner:
                 self.backoff_until=current+60;self.scan_error=("Provider refused access; waiting 60 seconds without fallback." if denied else "Provider rate limit; waiting 60 seconds.")
                 self._pause(e,self.scan_error,current);return 0,self.scan_error
             if results:
-                self.last_success=current;self.scan_error=None
+                self.last_success=current;self.last_network_candle_success=current;self.scan_error=None
             elif batch and not self.scan_ready(current):
                 self.scan_error="No healthy candle scans; new entries paused."
                 self._pause(e,self.scan_error,current)

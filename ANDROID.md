@@ -185,3 +185,29 @@ flat. Fees use the published 0.08%/side API taker estimate, plus modeled
 slippage; funding is excluded. Android may suspend background networking.
 If the venue is unreachable, pause and report the error; do not bypass
 access restrictions. No account connection or real orders.
+
+## Optional unattended paper recovery and Telegram alerts
+
+For the native MEXC smart paper mode, after merging/pulling:
+
+```bash
+BOT_SCANNER=1 BOT_SMART=1 MARKET_FEED=mexc BOT_STRATEGY=multi AI_REVIEW=off BOT_AUTO_RECOVER=1 BOT_TELEGRAM=0 python phone.py
+```
+
+Auto-recovery is opt-in, only for specified temporary depth failures while
+flat after explicit manual start. Three distinct recent quotes and a
+successful closed-candle request after the fault are required. Manual pause,
+an interrupted held/pending position, daily/equity protection, data/access
+problems, scanner failure, account changes or restart still require manual
+review. Held paper positions remain monitored on fresh quotes if the
+process and network work; Android background suspension cannot be
+overcome by this recovery logic. Do not treat a phone's background session
+as guaranteed risk protection.
+
+Optional Telegram setup in README.md uses `python paper_alerts.py --discover-chat`
+and `python paper_alerts.py --test-alert`; enter the bot token only into its
+local masked prompt. Then replace `BOT_TELEGRAM=0` with `BOT_TELEGRAM=1` in
+the launch command. Notifications include virtual trade/safety events
+only and do not accept remote commands. They may be delayed, lost or
+duplicated during outages; inspect dashboard queue/lost counts. No funds
+or live exchange orders connected.

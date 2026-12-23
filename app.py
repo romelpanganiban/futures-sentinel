@@ -7,7 +7,8 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from engine import PaperEngine
 from scanner import select_engine, poll_watchlist
-from smart import SmartEngine, SmartRunner, SCAN_SECONDS, MIN_VOLUME
+from smart import SmartEngine, SmartRunner, MIN_VOLUME
+from mexc_smart import MexcSmartEngine, MexcSmartRunner
 from market import demo_candle, DEMO_START, mexc_candles, coins_candles, describe_feed_error, MarketCatalog, hyperliquid_candles, HyperliquidReference, valid_feed_symbol
 from advisor import make_review
 from activity import FeedActivity
@@ -22,19 +23,19 @@ if not valid_feed_symbol(MODE,SYMBOL):raise RuntimeError("Invalid market symbol"
 PASSWORD=os.getenv("DASHBOARD_PASSWORD","")
 if len(PASSWORD)<16:raise RuntimeError("Set DASHBOARD_PASSWORD to at least 16 characters.")
 STRATEGY=os.getenv("BOT_STRATEGY","baseline").lower()
-if STRATEGY not in ("baseline","multi") or (STRATEGY=="multi" and MODE not in ("coins","hyperliquid")):
-    raise RuntimeError("Multi strategy requires Coins.ph spot proxy or Hyperliquid perpetual candles")
-SCANNER=os.getenv("BOT_SCANNER","0")=="1"
 SMART=os.getenv("BOT_SMART","0")=="1"
-if SMART and (MODE!="hyperliquid" or STRATEGY!="multi" or not SCANNER):
-    raise RuntimeError("Smart mode requires Hyperliquid multi-timeframe scanner")
-if SMART:
+if STRATEGY not in ("baseline","multi") or (STRATEGY=="multi" and MODE not in ("coins","hyperliquid") and not (MODE=="mexc" and SMART)):
+    raise RuntimeError("Multi strategy requires Coins.ph, Hyperliquid, or MEXC smart mode")
+SCANNER=os.getenv("BOT_SCANNER","0")=="1"
+if SMART and (MODE not in ("hyperliquid","mexc") or STRATEGY!="multi" or not SCANNER):
+    raise RuntimeError("Smart mode requires MEXC or Hyperliquid multi-timeframe scanner")
+if SMART and MODE=="hyperliquid":
     try:import websocket
     except ImportError:raise RuntimeError("Install websocket-client before starting smart mode")
 catalog=MarketCatalog(MODE) if SCANNER and not SMART else None
 reference=HyperliquidReference() if MODE=="hyperliquid" and not SMART else None
 if SCANNER and MODE=="demo":raise RuntimeError("Watchlist requires a real public data feed.")
-ENGINE=SmartEngine if SMART else select_engine(MODE,STRATEGY,SCANNER)
+ENGINE=(MexcSmartEngine if MODE=="mexc" else SmartEngine) if SMART else select_engine(MODE,STRATEGY,SCANNER)
 SECONDS=ENGINE.bar_seconds
 STATE=scope_path(os.getenv("BOT_STATE_DIR",str(ROOT/"state")),MODE,SYMBOL,STRATEGY,"smart" if SMART else SCANNER)
 REVIEW=make_review()
@@ -48,7 +49,7 @@ activity=FeedActivity(candle_minutes=SECONDS//60)
 def save():
     accounts.save()
 
-runner=SmartRunner(LOCK,lambda:engine,save,REVIEW,float(os.getenv("BOT_SMART_MIN_VOLUME",str(MIN_VOLUME)))) if SMART else None
+runner=(MexcSmartRunner if MODE=="mexc" else SmartRunner)(LOCK,lambda:engine,save,REVIEW,float(os.getenv("BOT_SMART_MIN_VOLUME",str(MIN_VOLUME)))) if SMART else None
 
 def tick(count=1):
     global error,last_poll
@@ -128,7 +129,7 @@ async def lifespan(app):
             while not stop.is_set():
                 await asyncio.to_thread(tick)
                 try:
-                    await asyncio.wait_for(stop.wait(), timeout=SCAN_SECONDS if SMART else 4 if MODE=="demo" else 30)
+                    await asyncio.wait_for(stop.wait(), timeout=runner.scan_interval if SMART else 4 if MODE=="demo" else 30)
                 except asyncio.TimeoutError:
                     pass
         task=asyncio.create_task(loop())
@@ -165,7 +166,7 @@ def status():
         data=engine.status()
         data.update(feed=MODE,symbol=engine.s["focus_symbol"] if SCANNER else SYMBOL if MODE!="demo" else "DEMO_USDT",
                     error=error,ai_review=bool(REVIEW),last_poll=last_poll, activity=activity.status(),
-                    server_time=int(time.time()),poll_interval=SCAN_SECONDS if SMART else 4 if MODE=='demo' else 30)
+                    server_time=int(time.time()),poll_interval=runner.scan_interval if SMART else 4 if MODE=='demo' else 30)
         data.update(accounts.status_fields())
         if runner:
             data.update(runner.status());data["error"]=runner.error()

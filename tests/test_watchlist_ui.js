@@ -1,0 +1,52 @@
+// Dependency-free DOM harness for the single-view watchlist controls.
+// Tests event logic, not browser layout; use a real device for visual checks.
+'use strict';
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const vm=require('node:vm');
+const path=require('node:path');
+const html=fs.readFileSync(path.join(__dirname,'../static/index.html'),'utf8');
+class Node {
+  constructor(tag='div'){this.tagName=tag;this.children=[];this.handlers={};this.style={};this.value='';this.textContent='';this.disabled=false;this.hidden=false;}
+  append(...nodes){this.children.push(...nodes)}
+  replaceChildren(...nodes){this.children=[...nodes];this.textContent='';if(this.tagName==='select')this.value=''}
+  addEventListener(event,fn){this.handlers[event]=fn}
+  setAttribute(){}
+  click(){if(!this.disabled)(this.handlers.click||this.onclick||(()=>{}))()}
+}
+const nodes={};for(const match of html.matchAll(/<([\w-]+)[^>]*\bid="([^"]+)"/g))nodes[match[2]]=new Node(match[1]);
+const doc={getElementById:id=>{assert.ok(nodes[id],id);return nodes[id]},createElement:tag=>new Node(tag),createTextNode:text=>({textContent:text})};
+const ctx=vm.createContext({document:doc,console,Date,Number,Math,JSON,Array,devicePixelRatio:1});
+const script=html.split('<script>')[1].split('</script>')[0].replace(/setInterval\(\(\)=>\{if\(!busy\)refresh\(\)\},2500\);addEventListener[^\n]+/,'');
+vm.runInContext(script,ctx);
+const prices={BTC_USDT:100,ETH_USDT:20,SOL_USDT:5};
+const state={active_account_id:'default',paused:true,pending:null,position:null,scanner_enabled:true,focus_symbol:'BTC_USDT',
+  watchlist:['BTC_USDT'],rules:{reward_risk:2,equity_floor:80},account_halted:false,market_catalog:{symbols:Object.keys(prices),verified:true},
+  strategy:'baseline',bar_seconds:900,server_time:1000,poll_interval:30,activity:{},history:[],analysis_log:[],scan_rows:[],
+  market_details:Object.fromEntries(Object.entries(prices).map(([symbol,price])=>[symbol,{signal:'HOLD',latest:null,candle:{close:price}}]))};
+ctx.fixture=state;
+vm.runInContext('last=fixture;renderSettings(fixture)',ctx);
+assert.equal(nodes['watchlist-chips'].children.length,1);
+nodes['watchlist-add-select'].value='ETH_USDT';nodes['watchlist-add-select'].handlers.change();nodes['add-watchlist'].click();
+nodes['watchlist-add-select'].value='SOL_USDT';nodes['watchlist-add-select'].handlers.change();nodes['add-watchlist'].click();
+assert.equal(nodes['watchlist-chips'].children.length,3);
+vm.runInContext('renderSettings(fixture)',ctx); // polling does not discard unsaved choices
+assert.equal(nodes['watchlist-chips'].children.length,3);
+assert.match(nodes['watchlist-count'].textContent,/3 \/ 10.*unsaved/);
+assert.equal(state.watchlist.length,1); // add/remove are draft-only until Save
+nodes['watchlist-chips'].children[1].children.at(-1).click();
+assert.equal(nodes['watchlist-chips'].children.length,2);
+state.watchlist=['BTC_USDT','ETH_USDT','SOL_USDT'];
+vm.runInContext('watchDirty=false;watchKey=null;renderSettings(fixture)',ctx);
+nodes['market-view'].value='ETH_USDT';nodes['market-view'].handlers.change();
+assert.match(nodes['market-view-note'].textContent,/Viewing ETH_USDT · trading focus BTC_USDT/);
+assert.equal(nodes['scan-indicators'].children[0].children[1].textContent,'20 USDT');
+nodes['market-view'].value='SOL_USDT';nodes['market-view'].handlers.change();
+assert.equal(nodes['scan-indicators'].children[0].children[1].textContent,'5 USDT');
+assert.equal(state.focus_symbol,'BTC_USDT');
+nodes['market-view'].value='';nodes['market-view'].handlers.change();
+assert.equal(nodes['scan-indicators'].children[0].children[1].textContent,'100 USDT');
+state.paused=false;vm.runInContext('renderSettings(fixture)',ctx);
+assert.equal(nodes['add-watchlist'].disabled,true);
+assert.equal(nodes['save-watchlist'].disabled,true);
+console.log('Watchlist UI event harness passed: add/remove draft, poll persistence, selected market view and edit lock.');

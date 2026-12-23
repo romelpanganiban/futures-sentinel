@@ -8,9 +8,10 @@ from dataclasses import dataclass, replace, asdict
 from decimal import Decimal
 import json
 import math
+import ssl
 import threading
 import time
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, build_opener
 
@@ -291,7 +292,7 @@ class MexcSmartRunner(SmartRunner):
     scan_interval = 5  # after a paced batch; does not increase per-second request cap
 
     def __init__(self, lock, get_engine, save, review=None, min_volume=MIN_VOLUME,
-                 market=None, clock=time.time):
+                 market=None, clock=time.time, auto_recover=False):
         self.market = market or MexcMarket(clock=clock)
         super().__init__(lock, get_engine, save, review, min_volume,
                          fetch=self.market.candles, clock=clock)
@@ -301,9 +302,86 @@ class MexcSmartRunner(SmartRunner):
         self.quote_checks = 0
         self.exit_checks = 0
         self.last_depth_latency = None
+        self.auto_recover = bool(auto_recover)
+        self.recovery = None
+
+    def cancel_recovery(self):
+        """Call under the state lock on explicit controls or non-eligible faults."""
+        self.recovery = None
+
+    def _pause(self, e, reason, now):
+        # Scanner errors, invalid metadata, stale/uncertain positions and shutdown
+        # deliberately remain manual-review situations.
+        self.cancel_recovery()
+        super()._pause(e,reason,now)
+
+    @staticmethod
+    def _transient_depth_fault(exc):
+        if isinstance(exc, HTTPError):
+            return exc.code in (429, 502, 503, 504)
+        reason = exc.reason if isinstance(exc, URLError) else exc
+        if isinstance(reason, ssl.SSLError):
+            return False
+        # Do not interpret authorization, invalid data or TLS errors as temporary.
+        return isinstance(reason,(TimeoutError,ConnectionResetError,ConnectionAbortedError))
+
+    def _depth_fault(self,e,exc,now):
+        note=describe_feed_error(exc)+" Paper entries paused."
+        recoverable=(self.auto_recover and self._transient_depth_fault(exc)
+                     and not e.s["position"] and not e.s["pending"] and not e.s["account_halted"]
+                     and (not e.s["paused"] or self.recovery is not None))
+        if recoverable:
+            first=self.recovery is None
+            self.recovery={"since":now,"samples":0,"symbol":None,"time_ms":None}
+            # Do NOT call _connection(False), which cancels auto-recovery.
+            self.connected=False;self.ws_error=note
+            self.last_quote_ms.clear()
+            super()._pause(e,note,now)
+            if first:
+                e.event("Paper auto-recovery waiting: temporary quote failure while flat.",int(now))
+                self.save()
+        else:
+            self._connection(False,note)
+
+    def _consider_recovery(self,e,q,now):
+        r=self.recovery
+        if not r:
+            return
+        if (not e.s["paused"] or e.s["position"] or e.s["pending"] or
+                e.s["account_halted"] or e.floor_reached(e.s["balance"])):
+            self.cancel_recovery()
+            return
+        e.roll_day(now)
+        if e.s["day_pnl"]<=-e.s["day_start"]*e.r.daily_loss_fraction:
+            self.cancel_recovery()
+            e.event("Paper auto-recovery refused: daily risk limit.",int(now));self.save()
+            return
+        # Require independent timestamped samples of one eligible symbol after
+        # the most recent outage, plus healthy closed-candle scanner state.
+        if (q.symbol not in self.eligible() or q.time_ms/1000 < r["since"]
+                or now-q.time_ms/1000 > 3 or q.spread > .003):
+            r.update(samples=0,symbol=None,time_ms=None)
+            return
+        if r["symbol"]!=q.symbol:
+            r.update(samples=0,symbol=q.symbol,time_ms=None)
+        if r["time_ms"] is not None and q.time_ms-r["time_ms"]>10_000:
+            r.update(samples=0,time_ms=None)
+        if r["time_ms"] is None or q.time_ms>r["time_ms"]:
+            r["samples"]+=1;r["time_ms"]=q.time_ms
+        if (r["samples"]<3 or not self.scan_ready(now)
+                or self.last_network_candle_success is None or self.last_network_candle_success<r["since"]):
+            return
+        # No pending candidate and no pre-outage signal may be replayed.
+        for row in self.rows.values():
+            row["fresh"]=False
+        self.cancel_recovery()
+        e.pause(False)
+        e.event("Paper auto-recovery passed; entries enabled for future fresh candles.",int(now))
+        self.save()
 
     def reset(self):
         super().reset()
+        self.cancel_recovery()
         self.last_depth_success = None
         self.connected = False
         self.last_quote_ms.clear()
@@ -322,6 +400,11 @@ class MexcSmartRunner(SmartRunner):
         expected = int(now)//300*300-300
         due = [s for s in eligible if not self.histories.get(s) or self.histories[s][-1]["time"] != expected]
         due.sort(key=lambda s: (self.attempted.get(s, -1), -eligible[s], s))
+        if not due and self.recovery and eligible:
+            # A cached current-candle row is not proof of recovery. Perform
+            # a real closed-candle recheck even when the whole batch is warm.
+            focus=self.get_engine().s["focus_symbol"]
+            return [focus if focus in eligible else next(iter(eligible))]
         return due[:CANDLE_BATCH]
 
     def error(self, now=None):
@@ -354,7 +437,7 @@ class MexcSmartRunner(SmartRunner):
                 symbol = next(iter(self.eligible()), None)
                 spec = self.contracts.get(symbol)
             if not spec:
-                if active:
+                if active or self.recovery:
                     self._connection(False, "MEXC contract metadata unavailable; paper entries paused.")
                 return QUOTE_INTERVAL
             self.quote_checks += 1
@@ -369,9 +452,9 @@ class MexcSmartRunner(SmartRunner):
                     return QUOTE_INTERVAL
                 if isinstance(exc, HTTPError) and exc.code in (429, 401, 403, 451):
                     self.depth_backoff_until = self.clock()+60
-                    self._connection(False, describe_feed_error(exc)+" Paper entries paused; retry in 60 seconds.")
+                    self._depth_fault(e,exc,self.clock())
                     return 60
-                self._connection(False, describe_feed_error(exc)+" Paper entries paused.")
+                self._depth_fault(e,exc,self.clock())
             return QUOTE_INTERVAL
         with self.lock:
             if self.get_engine() is not e:
@@ -392,6 +475,8 @@ class MexcSmartRunner(SmartRunner):
                     self.save()
                 # A stale or repeated quote cannot trigger a fill, even if HTTP worked.
                 self._check_stale(now)
+            elif not current:
+                self._consider_recovery(e,q,now)
         return QUOTE_INTERVAL
 
     def quote_loop(self, stop):
@@ -418,6 +503,9 @@ class MexcSmartRunner(SmartRunner):
             funding_in_pnl=False,
             max_candle_batch=CANDLE_BATCH,
             scan_interval_seconds=self.scan_interval,
+            auto_recovery_enabled=self.auto_recover,
+            auto_recovery_pending=self.recovery is not None,
+            recovery_samples=self.recovery["samples"] if self.recovery else 0,
         )
         return result
 

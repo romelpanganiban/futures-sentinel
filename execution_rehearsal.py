@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
 import sqlite3
+import math
+import time
 import tempfile
 import uuid
 
@@ -34,6 +36,71 @@ class Observation:
     conditional_orders:int
     complete_snapshot:bool
 
+@dataclass(frozen=True)
+class ProtectionPlan:
+    entry: str
+    stop: str
+    target: str
+    trigger_source: str
+
+    def normalized(self,side):
+        entry,stop,target=(positive(v) for v in (self.entry,self.stop,self.target))
+        if self.trigger_source not in ("FAIR","LAST"):
+            raise InspectionError("Invalid fixture trigger source.")
+        if not (stop<entry<target if side=="LONG" else target<entry<stop):
+            raise InspectionError("Protective levels are on the wrong side of entry.")
+        return (format_d(entry),format_d(stop),format_d(target),self.trigger_source)
+
+
+@dataclass(frozen=True)
+class ProtectiveOrderFixture:
+    order_id: str
+    client_id: str
+    symbol: str
+    side: str
+    kind: str
+    quantity: str
+    trigger: str
+    source: str
+    reduce_only: bool
+    active: bool
+
+
+@dataclass(frozen=True)
+class ProtectionSnapshot:
+    observed_at: float
+    orders: tuple
+
+
+def verify_protection_fixture(intent,plan,snapshot,now):
+    """Check detailed OFFLINE fixture against a previously persisted intent.
+    This does not validate actual MEXC payloads, protective execution or venue
+    semantics. Use exact decimal comparison rather than floating-point prices.
+    """
+    if not isinstance(snapshot,ProtectionSnapshot) or not isinstance(snapshot.orders,tuple) or len(snapshot.orders)!=2:
+        raise InspectionError("Two detailed protection fixtures required.")
+    if (type(snapshot.observed_at) not in (int,float) or not math.isfinite(snapshot.observed_at)
+            or not -2<=now-snapshot.observed_at<=15):
+        raise InspectionError("Stale or future-dated protection fixture.")
+    by_kind={}
+    ids=set()
+    close_side="SELL" if intent["side"]=="LONG" else "BUY"
+    for order in snapshot.orders:
+        if not isinstance(order,ProtectiveOrderFixture):
+            raise InspectionError("Invalid order fixture.")
+        if (not isinstance(order.order_id,str) or not order.order_id or order.order_id in ids
+                or order.client_id!=intent["id"] or order.symbol!=intent["symbol"]
+                or order.side!=close_side or order.kind not in ("STOP","TARGET") or order.kind in by_kind
+                or order.source!=plan["source"] or order.reduce_only is not True or order.active is not True
+                or positive(order.quantity)!=positive(intent["qty"])):
+            raise InspectionError("Protection identity, direction, amount, state or source mismatch.")
+        expected=plan["stop"] if order.kind=="STOP" else plan["target"]
+        if positive(order.trigger)!=positive(expected):
+            raise InspectionError("Protective trigger does not match the persisted plan.")
+        by_kind[order.kind]=order
+        ids.add(order.order_id)
+
+
 class ExecutionRehearsal:
     def __init__(self,path):
         self.path=Path(path)
@@ -44,6 +111,9 @@ class ExecutionRehearsal:
                 qty TEXT NOT NULL,status TEXT NOT NULL,filled TEXT NOT NULL DEFAULT '0')""")
             db.execute("""CREATE UNIQUE INDEX IF NOT EXISTS one_active_intent
                 ON intents((1)) WHERE status NOT IN ('REJECTED_FLAT','CLOSED_FLAT')""")
+            db.execute("""CREATE TABLE IF NOT EXISTS protection_plans(
+                intent_id TEXT PRIMARY KEY, entry TEXT NOT NULL, stop TEXT NOT NULL,
+                target TEXT NOT NULL, source TEXT NOT NULL)""")
             db.execute("CREATE TABLE IF NOT EXISTS flags(id INTEGER PRIMARY KEY CHECK(id=1),halted INTEGER NOT NULL)")
             db.execute("INSERT OR IGNORE INTO flags VALUES (1,0)")
             db.execute("CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT, note TEXT NOT NULL)")
@@ -67,10 +137,13 @@ class ExecutionRehearsal:
         db.execute("INSERT INTO events(id,note) VALUES (?,?)",(client_id,note))
         if halt:db.execute("UPDATE flags SET halted=1 WHERE id=1")
 
-    def prepare(self,symbol,side,qty,client_id=None):
+    def prepare(self,symbol,side,qty,client_id=None,protection_plan=None):
         """Durable offline intent. No exchange payload or transport."""
         symbol_ok(symbol);q=positive(qty)
         if side not in ("LONG","SHORT"):raise InspectionError("Unsupported side.")
+        if protection_plan is not None and not isinstance(protection_plan,ProtectionPlan):
+            raise InspectionError("Expected an offline protection plan.")
+        plan=protection_plan.normalized(side) if protection_plan is not None else None
         client_id=client_id or uuid.uuid4().hex
         if not isinstance(client_id,str) or len(client_id)!=32 or any(c not in "0123456789abcdef" for c in client_id):
             raise InspectionError("Expected unique 32-digit hexadecimal rehearsal ID.")
@@ -81,6 +154,8 @@ class ExecutionRehearsal:
                 raise InspectionError("Duplicate or existing active intent.")
             db.execute("INSERT INTO intents(id,symbol,side,qty,status) VALUES (?,?,?,?,?)",
                        (client_id,symbol,side,format_d(q),"PREPARED"))
+            if plan:
+                db.execute("INSERT INTO protection_plans VALUES(?,?,?,?,?)",(client_id,*plan))
             self._event(db,client_id,"Intent persisted before simulated submission.")
         return client_id
 
@@ -96,7 +171,7 @@ class ExecutionRehearsal:
             db.execute("UPDATE intents SET status='DISPATCH_UNKNOWN' WHERE id=?",(client_id,))
             self._event(db,client_id,"Dispatch recorded as uncertain; await fixture reconciliation.",True)
 
-    def observe_fixture(self,o):
+    def observe_fixture(self,o,protection_snapshot=None,now=None):
         """Reconcile a strictly checked fixture; never treats ack alone as a fill."""
         if not isinstance(o,Observation):raise InspectionError("Expected offline observation fixture.")
         with self._tx() as db:
@@ -118,10 +193,26 @@ class ExecutionRehearsal:
                 if o.order_status=="filled" and filled!=qty:raise InspectionError("Reported full fill does not match intent.")
                 if o.order_status=="rejected" and filled!=0:raise InspectionError("Rejected order reported a fill.")
                 if o.order_status=="partial" and not Decimal(0)<filled<qty:raise InspectionError("Partial fill out of bounds.")
+                plan=db.execute("SELECT * FROM protection_plans WHERE intent_id=?",(o.client_id,)).fetchone()
                 if o.order_status in ("rejected","cancelled","filled") and pos==0 and o.regular_orders==0 and o.conditional_orders==0:
+                    if plan:
+                        stamp=time.time() if now is None else now
+                        if (not isinstance(protection_snapshot,ProtectionSnapshot) or protection_snapshot.orders!=()
+                                or type(protection_snapshot.observed_at) not in (int,float)
+                                or not -2<=stamp-protection_snapshot.observed_at<=15):
+                            raise InspectionError("Fresh empty detailed fixture required before flat acknowledgement.")
                     status="REJECTED_FLAT" if filled==0 else "CLOSED_FLAT"
                 elif pos>0 and filled==qty and o.order_status=="filled" and pos==filled and stop==pos and target==pos and o.stop_reduce_only and o.target_reduce_only and o.regular_orders==0 and o.conditional_orders==2:
-                    status="PROTECTED_FIXTURE"
+                    if plan:
+                        try:verify_protection_fixture(row,plan,protection_snapshot,time.time() if now is None else now)
+                        except InspectionError:
+                            # Coarse quantity was internally consistent. Preserve it,
+                            # but mismatched protection stays locked.
+                            db.execute("UPDATE intents SET status='NEEDS_RECONCILIATION',filled=? WHERE id=?",(format_d(filled),o.client_id))
+                            self._event(db,o.client_id,"Detailed protective fixture invalid; no retry.",True)
+                            return "NEEDS_RECONCILIATION"
+                        status="PROTECTED_DETAIL_FIXTURE"
+                    else:status="PROTECTED_FIXTURE"
                 elif pos>0:
                     status="PARTIAL_OR_UNPROTECTED"
                 else:status="AWAITING_RECONCILIATION"
@@ -151,14 +242,28 @@ class ExecutionRehearsal:
                     "intents":[dict(r) for r in db.execute("SELECT * FROM intents")],
                     "events":[dict(r) for r in db.execute("SELECT * FROM events ORDER BY seq")]}
 
-def demo():
+def demo(strict=False):
     import json
     with tempfile.TemporaryDirectory() as root:
         e=ExecutionRehearsal(Path(root)/"demo.sqlite")
-        oid=e.prepare("STRK_USDT","LONG","2")
-        e.dispatch_fixture(oid)
-        e.observe_fixture(Observation(oid,"STRK_USDT","partial","1","1","0","0",False,False,1,0,True))
+        if strict:
+            oid=e.prepare("STRK_USDT","LONG","2",protection_plan=ProtectionPlan("0.05","0.048","0.056","FAIR"))
+            e.dispatch_fixture(oid)
+            now=time.time()
+            # Coarse coverage is complete, but the stop is on the WRONG side.
+            snapshot=ProtectionSnapshot(now,(
+                ProtectiveOrderFixture("stop-id",oid,"STRK_USDT","BUY","STOP","2","0.048","FAIR",True,True),
+                ProtectiveOrderFixture("target-id",oid,"STRK_USDT","SELL","TARGET","2","0.056","FAIR",True,True)))
+            e.observe_fixture(Observation(oid,"STRK_USDT","filled","2","2","2","2",True,True,0,2,True),snapshot,now)
+        else:
+            oid=e.prepare("STRK_USDT","LONG","2")
+            e.dispatch_fixture(oid)
+            e.observe_fixture(Observation(oid,"STRK_USDT","partial","1","1","0","0",False,False,1,0,True))
         # Demonstrates why another entry must remain locked after partial fill.
         print(json.dumps(e.status(),indent=2))
 
-if __name__=="__main__":demo()
+if __name__=="__main__":
+    import argparse
+    parser=argparse.ArgumentParser(description="Offline paper execution fixture only.")
+    parser.add_argument("--strict-protection",action="store_true")
+    demo(parser.parse_args().strict_protection)

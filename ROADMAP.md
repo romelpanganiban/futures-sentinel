@@ -188,3 +188,25 @@ and strategy effectiveness remain open.
 - [ ] Model actual funding, liquidation, mark triggers, full book depth and
   reconciliation. Eligibility, authorization, separate execution design and
   approval gates remain unresolved. Real execution stays locked.
+
+## Unattended paper safety / notification checkpoint
+
+- [x] Optional MEXC smart paper auto-recovery after narrowly classified
+  temporary depth failure while flat; 3 distinct valid quotes, real
+  post-fault closed-candle request, risk gates, invalidate old signals.
+  Manual pause cancels; default off. Held/pending interruption and restart
+  remain manual-entry-resume while monitoring existing paper positions.
+- [x] Outbound-only, opt-in private Telegram paper events and local setup/test
+  CLI, bounded durable queue with redacted diagnostics, retry/backoff and
+  dashboard status. No exchange or Telegram remote command controls.
+- [x] Detailed offline protection fixture check against persisted entry/stop/
+  target/source, exact quantity, side, symbol, ID, active/reduce-only flags,
+  and freshness. Strict fixture requires fresh empty protection list before
+  acknowledging flat. Does not validate real MEXC protective orders.
+- [ ] Owner device/network Telegram test and unattended paper recovery test,
+  including real outage, sleep and restart behavior; record alert failures
+  and scan coverage. Not guaranteed notifications or protected exits.
+- [ ] Actual exchange-native protective order lifecycle and full reconciliation,
+  fee/funding/liquidation, venue/account eligibility, out-of-sample performance
+  review and separately approved deployment remain unresolved. Real execution
+  stays locked.

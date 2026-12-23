@@ -113,6 +113,8 @@ class PaperEngine:
             equity_curve=[],events=[],last_time=0,paused=True,day="",day_start=rules.starting_balance,
             day_pnl=0,peak=rules.starting_balance,max_drawdown=0,last_signal="Waiting for candles")
         self.s.setdefault("analysis_log", [])
+        # Monotonic, persisted event sequence for optional paper notifications.
+        self.s.setdefault("event_seq",max((x.get("seq",0) for x in self.s["events"]),default=0))
         self.s.setdefault("paper_risk", {"reward_risk":rules.reward_risk,"equity_floor":rules.equity_floor})
         self.s.setdefault("account_halted", False)
         self.r=replace(rules, **self.s["paper_risk"])
@@ -154,7 +156,9 @@ class PaperEngine:
         return raw if raw>0 else None
 
     def event(self,message,t=None):
-        self.s["events"]=(self.s["events"]+[{"time":t or self.s["last_time"],"message":message}])[-100:]
+        self.s["event_seq"]+=1
+        self.s["events"]=(self.s["events"]+[{"time":t or self.s["last_time"],"message":message,
+            "seq":self.s["event_seq"],"symbol":self.s.get("focus_symbol")}])[-100:]
 
     def pause(self,paused=True):
         if not paused and (self.s["account_halted"] or self.floor_reached(self.equity())):

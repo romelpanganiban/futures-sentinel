@@ -582,3 +582,28 @@ Fixture tests cover shared sizing, reuse, two independent exits, floor latching,
 daily cutoff, stale quotes, quote rotation, interruptions, persistence and
 account switching. Actual device/network performance and profitability are
 unverified. Test in paper mode only.
+
+### Close a paper position manually
+
+MEXC smart paper mode (one or two positions) now supports closing a selected
+paper position from **Open paper positions**, or **Close all paper positions**
+from the locked **Paper risk protection** section. Confirm the requested
+simulated close. The authenticated local action validates the active account
+and exact open-position references, pauses new entries, cancels a pending
+candidate, disables automatic recovery, and persists an exit request. It
+does not immediately invent a fill. The independent quote worker evaluates
+the request on the next valid, non-duplicate quote with sufficient displayed
+size, using the normal modeled slippage and fees; an existing stop/floor
+exit request takes precedence. The journal and balance update only on a
+simulated fill. Keep Futures Sentinel running and wait until every position
+is closed before editing risk settings or switching accounts.
+
+An exit request survives restart and quote/network failures. The UI displays
+the pending request; insufficient liquidity, stale quotes or outages can
+delay closure and change the final paper P&L. Do not delete/reset the saved
+account to unlock the form. When updating from the preceding portfolio
+release specifically to get this control, pause entries, stop the old
+process cleanly, preserve/back up saved state and restart the updated code;
+monitoring is unavailable during the restart. All controls are simulated
+only: no actual exchange order or account connection. Other feed modes
+retain their existing exit behavior.

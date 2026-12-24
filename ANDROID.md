@@ -242,3 +242,14 @@ If **Start paper bot** fails, check the inline message in Bot controls
 for the HTTP status and refusal reason. The server still enforces the same
 market-data, pending-exit and risk checks. If the message reports a control
 save failure, keep entries paused and check storage access/free space.
+
+### Optional chart strategy test
+On the MEXC smart paper dashboard (same feature on Windows), pause entries,
+wait until flat, then choose **Paper risk protection → Paper chart strategy**.
+A (baseline) shows experimental checks without using them for trading; B
+requires the original nine checks plus 15m confirmed structure, active fair
+value gap and room to the estimated target. Save, review the settings, and
+explicitly start the paper bot when data is healthy. No new launch environment
+variable, package or paid API is required. See README for heuristic definitions
+and comparison limitations. Real orders remain locked; if MEXC data is
+unavailable, do not bypass the feed or risk checks.

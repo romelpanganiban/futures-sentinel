@@ -237,3 +237,8 @@ confirm. New entries pause and the exit request persists. Keep Termux
 running and wait for a valid sufficiently liquid quote to complete each
 simulated exit. Only after all positions close can you edit risk settings
 or change paper accounts. No real exchange order is sent.
+
+If **Start paper bot** fails, check the inline message in Bot controls
+for the HTTP status and refusal reason. The server still enforces the same
+market-data, pending-exit and risk checks. If the message reports a control
+save failure, keep entries paused and check storage access/free space.

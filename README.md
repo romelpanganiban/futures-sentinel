@@ -620,3 +620,47 @@ refreshes. If persistence raises an OS error during Start/Pause, entries
 remain paused and the response explains to check the state folder and disk
 space. A connection failure is separate from a server refusal. Do not
 remove the risk guards or delete the account state to force a start.
+
+## Experimental chart strategy comparison (MEXC smart paper only)
+
+Under **Paper risk protection → Paper chart strategy**, select:
+- **A · Baseline (9 checks)** (default): the existing closed-candle strategy
+  trades unchanged; chart research is displayed and counted in shadow mode.
+- **B · Experimental SMC (12 checks)**: the same nine checks plus all three
+  chart checks below. They can reject a baseline signal but never open a new
+  trade without it.
+
+Pause entries and wait until all positions/pending candidates are closed or
+cancelled before saving. If a mode or reward:risk changes, cached decisions and
+comparison counters are cleared, warmed candle histories retained, and a fresh
+signal is required. Start the paper bot explicitly after reviewing settings.
+The mode is persisted per paper wallet. A separate $100 paper account with the
+same risk settings is useful for a later comparative run; no deposits or private
+exchange API keys are needed.
+
+| Extra research check | Explicit definition |
+| --- | --- |
+| Market structure | Confirmed 15m swing highs/lows (two closed bars on either side). A close crossing the latest confirmed level records an initial break, BOS (same direction), or CHoCH (opposite direction). Use the last break within 12 bars, else higher-high/higher-low or lower-high/lower-low trend. Look back 48 complete 15m bars. |
+| Active FVG | A three-candle 15m price gap, formed within the last 12 completed bars and at least 0.1 ATR wide. Reject a gap if later closed 5m data touches its far edge. Require the nearest same-direction active gap within 0.5 ATR of the latest closed 5m price. Retest status is displayed, not mandatory. |
+| Support/resistance | Nearest confirmed swing price on each side. Require room in the trade direction for the estimated reward:risk target (R × max(1.5 ATR, 0.3% of price)). No opposing swing in the lookback passes this heuristic; it does not mean no resistance/support exists. |
+
+Use **Market scan → Experimental chart analysis** to inspect both technical
+signals, gap boundaries, structure and levels. Missing/noncontiguous candle
+history blocks B, never invents a signal. All existing position, freshness,
+liquidity, equity, leverage, loss, fee and exit gates still apply. Position
+management remains quote-driven, not delayed to the next 15m candle.
+
+**Chart strategy comparison** reports unique fresh symbol/candle observations,
+A/B technical signals, and the number rejected by the extra checks. Warm-up and
+catch-up signals do not count; signals are not fills, and scanner coverage is
+rotating rather than complete. Counts reset with a restart or account/mode/R:R
+change. Entry strategy is recorded on positions and closed trades. The historical
+wallet journal reports per-mode closed net P&L and win rate (untagged historical
+trades = baseline). Only the selected mode trades; this is **not** a parallel
+controlled A/B P&L simulation or a validated profitable strategy. Compare
+matched settings and time windows; collect adequate samples and perform
+out-of-sample backtests before drawing conclusions. Funding and liquidation
+are still not modeled; quote fills/fees/slippage remain estimates.
+
+Live execution stays locked. These are fixed, testable price-action heuristics,
+not proof of institutional order flow or any guarantee of profitability.

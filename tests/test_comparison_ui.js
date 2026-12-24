@@ -57,5 +57,24 @@ function allText(n){return [n.textContent,...n.children.map(allText)].join(' ');
   state.wallets[0].trade_count=0;state.wallets[0].win_rate=null;state.wallets[0].wins=0;state.wallets[0].losses=0;
   vm.runInContext('render(fixture)',ctx);
   assert.match(allText(nodes.wallets.children[0]),/Closed-trade win rate —/);
+  const w=state.wallets[0];
+  w.trade_count=1;w.breakdown={directions:[{label:'LONG',trades:1,wins:1,losses:0,breakeven:0,win_rate:100,net_pnl:2}],markets:[],market_count:0,
+    conditions:[{label:'FVG nearby',result:'Unknown',trades:1,wins:1,losses:0,breakeven:0,win_rate:100,net_pnl:2}],recorded_plans:0};
+  state.experiment.smc_variant='enhanced';state.wallets[1].checks=14;state.alerts={enabled:true,sent:4,queued:1};
+  vm.runInContext('render(fixture)',ctx);
+  assert.match(allText(nodes.wallets.children[0]),/Win-rate breakdown/);
+  assert.match(allText(nodes.wallets.children[0]),/FVG nearby Unknown/);
+  assert.match(allText(nodes.wallets.children[1]),/14 checks/);
+  assert.match(allText(nodes['telegram-facts']),/Enabled/);
+  assert.match(nodes['variant-note'].textContent,/Enhanced B requires/);
+  ctx.chartFixture={symbol:'STRK_USDT',archived:true,signal_time:1000,outcome:1,candles:[{time:100,open:1,high:1.1,low:.9,close:1.05}],chart:{gaps:{long:{lower:.9,upper:1,formed:1000,near:true}}},extra:{},positions:[],enhanced_signal:'Archived plan'};
+  // Exercise the candle and zone plotting code with a deterministic canvas.
+  const labels=[];const canvas=nodes['market-chart'];canvas.getBoundingClientRect=()=>({width:500,height:300});
+  const drawing={fillText:(x)=>labels.push(String(x)),measureText:x=>({width:String(x).length*5})};
+  for(const k of ['scale','beginPath','moveTo','lineTo','stroke','fillRect','strokeRect','setLineDash','arc','fill'])drawing[k]=()=>{};
+  canvas.getContext=()=>drawing;
+  vm.runInContext('renderMarketChart(chartFixture)',ctx);
+  assert.match(nodes['market-chart-status'].textContent,/Saved entry snapshot/);
+  assert.ok(labels.includes('LONG FVG'));
   console.log('Comparison UI harness passed: independent win rates, zero-trade placeholder, pause/resume requests, finish confirmation and final lock.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

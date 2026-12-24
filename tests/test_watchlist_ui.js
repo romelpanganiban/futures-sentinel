@@ -170,6 +170,27 @@ vm.runInContext('accountRequest=async (path,body,messageId)=>captureRequest(path
   ctx.fetch=async()=>({status:200,ok:true});
   await vm.runInContext("act('resume')",ctx);
   assert.equal(nodes['control-message'].textContent,'');
+  state.chart_test={mode:'baseline',performance:{baseline:{trades:2,net_pnl:1.25,win_rate:50},smc:{trades:0,net_pnl:0,win_rate:null}}};
+  state.chart_counts={evaluated:30,baseline_long:4,baseline_short:3,smc_long:1,smc_short:1,blocked:5};
+  vm.runInContext('riskDirty=false;renderSettings(fixture);renderScan(fixture)',ctx);
+  assert.equal(nodes['chart-mode-label'].hidden,false);
+  assert.equal(nodes['chart-mode'].value,'baseline');
+  assert.equal(nodes['chart-mode'].disabled,false);
+  assert.equal(nodes['chart-test-summary'].hidden,false);
+  assert.match(nodes['chart-comparison-values'].children[4].children[1].textContent,/5/);
+  assert.equal(nodes['chart-research'].hidden,false);
+  assert.match(nodes['chart-research-note'].textContent,/Shadow analysis only/);
+  nodes['chart-mode'].value='smc';nodes['chart-mode'].handlers.input();
+  vm.runInContext('renderSettings(fixture)',ctx);
+  assert.equal(nodes['chart-mode'].value,'smc');
+  nodes['acknowledge-halt'].checked=false;
+  await nodes['risk-form'].handlers.submit({preventDefault(){}});
+  assert.equal(requests.at(-1).body.chart_mode,'smc');
+  state.chart_test.mode='smc';
+  state.paused=false;vm.runInContext('renderSettings(fixture)',ctx);
+  assert.equal(nodes['chart-mode'].disabled,true);
+  state.paused=true;
+  console.log('Chart research UI passed: per-mode results, shadow display, selection payload and edit lock.');
   console.log('Control feedback UI passed: exact server refusal, transport failure, and success reset.');
 
 })().catch(e=>{console.error(e);process.exitCode=1;});

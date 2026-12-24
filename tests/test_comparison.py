@@ -284,6 +284,12 @@ class ComparisonTests(unittest.TestCase):
             finally:conn.close()
         try:
             self.assertEqual(call("GET","/api/status")[0],401)
+            self.assertEqual(call("GET","/api/comparison/chart?symbol=BTC_USDT")[0],401)
+            code,chart=call("GET","/api/comparison/chart?symbol=BTC_USDT",auth)
+            self.assertEqual(code,200)
+            self.assertEqual(json.loads(chart)["candles"],[])
+            self.assertEqual(call("GET","/api/comparison/chart?symbol=../secret",auth)[0],400)
+            self.assertEqual(call("GET","/api/comparison/plan?account=smc&symbol=BTC_USDT&signal=1",auth)[0],400)
             code,page=call("GET","/",auth)
             self.assertEqual(code,200);self.assertIn(b"Strategy comparison",page)
             code,body=call("GET","/api/status",auth)

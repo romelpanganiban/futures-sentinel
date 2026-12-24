@@ -217,12 +217,15 @@ def select_account(body:dict):
 def configure_risk(body:dict):
     with LOCK:
         keys={"expected_id","reward_risk","equity_floor","acknowledge"}
-        portfolio=isinstance(engine,MexcPortfolioEngine) and set(body)==keys|{"max_positions"}
+        extra=set(body)-keys
+        portfolio=isinstance(engine,MexcPortfolioEngine) and keys<=set(body) and extra<={"max_positions","chart_mode"}
         if set(body)!=keys and not portfolio:raise HTTPException(400,"Invalid risk fields")
         if body["expected_id"]!=accounts.active_id:raise HTTPException(409,"Active account changed")
+        before=(engine.chart_mode,engine.r.reward_risk) if portfolio else None
         try:engine.configure_risk(body["reward_risk"],body["equity_floor"],body["acknowledge"],
-                                  **({"max_positions":body["max_positions"]} if portfolio else {}))
+                                  **({k:body[k] for k in extra} if portfolio else {}))
         except ValueError as exc:raise HTTPException(409,str(exc))
+        if portfolio and before!=(engine.chart_mode,engine.r.reward_risk):runner.invalidate_chart_rows()
         if isinstance(runner,MexcSmartRunner):runner.cancel_recovery()
         save()
         return {"ok":True,"mode":"PAPER"}

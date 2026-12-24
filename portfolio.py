@@ -15,6 +15,7 @@ from market import valid_feed_symbol
 from mexc_smart import (Contract, MexcQuote, MexcSmartEngine, MexcSmartRunner,
                         QUOTE_INTERVAL)
 from smart import MAX_SPREAD, QUOTE_AGE
+from chart_research import CHART_MODES, analyze_chart
 
 MARGIN_PER_POSITION = .32
 TOTAL_MARGIN = .64
@@ -35,14 +36,18 @@ class MexcPortfolioEngine(MexcSmartEngine):
                 raise ValueError("Inconsistent saved paper portfolio; no state reset.")
         # Make older, single-position-only releases fail closed rather than
         # silently reading just the primary position of a multi-position wallet.
-        if state and state.get("portfolio_limit")==2:
+        if state and (state.get("portfolio_limit")==2 or state.get("chart_mode")=="smc"):
             state=dict(state)
             state["paper_risk"]=dict(state["paper_risk"])
             state["paper_risk"].pop("portfolio_schema",None)
+            state["paper_risk"].pop("chart_schema",None)
         super().__init__(rules, state)
         limit = self.s.setdefault("portfolio_limit", 1)
         if type(limit) is not int or limit not in (1, 2):
             raise ValueError("Invalid saved portfolio limit.")
+        mode=self.s.setdefault("chart_mode","baseline")
+        if mode not in CHART_MODES:raise ValueError("Invalid saved paper chart mode.")
+        if mode=="smc":self.s["paper_risk"]["chart_schema"]=1
         self.s.setdefault("portfolio_positions", {})
         self.s.setdefault("portfolio_marks", {})
         if not self.multi and self.s["portfolio_positions"]:
@@ -69,7 +74,14 @@ class MexcPortfolioEngine(MexcSmartEngine):
         p = self.s["position"]
         self.s["live_quote"] = self.marks.get(p["symbol"]) if p else None
 
-    def configure_risk(self, reward_risk, equity_floor, acknowledge=False, max_positions=_UNCHANGED):
+    @property
+    def chart_mode(self):
+        return self.s["chart_mode"]
+
+    def configure_risk(self, reward_risk, equity_floor, acknowledge=False, max_positions=_UNCHANGED,
+                       chart_mode=_UNCHANGED):
+        mode=self.chart_mode if chart_mode is _UNCHANGED else chart_mode
+        if mode not in CHART_MODES:raise ValueError("Paper chart mode must be baseline or smc.")
         limit = self.s["portfolio_limit"] if max_positions is _UNCHANGED else max_positions
         if type(limit) is not int or limit not in (1, 2):
             raise ValueError("Maximum simultaneous positions must be 1 or 2.")
@@ -80,6 +92,10 @@ class MexcPortfolioEngine(MexcSmartEngine):
             self.s.update(portfolio_limit=limit, portfolio_positions={}, portfolio_marks={}, live_quote=None)
             self.event(f"Paper portfolio limit set to {limit}; entries remain paused.")
         if self.multi:self.s["paper_risk"]["portfolio_schema"]=2
+        if mode!=self.chart_mode:
+            self.s["chart_mode"]=mode
+            self.event("Paper chart mode set to "+mode+"; entries remain paused.")
+        if mode=="smc":self.s["paper_risk"]["chart_schema"]=1
 
     def _raw(self, p):
         q = self.marks.get(p["symbol"])
@@ -169,6 +185,15 @@ class MexcPortfolioEngine(MexcSmartEngine):
                 and self.used_margin()<self._basis()*TOTAL_MARGIN)
 
     def queue(self, symbol, features, stamp, history, now):
+        if self.chart_mode=="smc":
+            # Recheck the experimental filter at admission, not only in the
+            # displayed scanner row. No warm-up/stale or future-candle entries.
+            if (not history or history[-1]["time"]!=stamp or stamp+300>now or
+                    stamp!=int(now)//300*300-300 or features.get("side") not in ("LONG","SHORT")):
+                return False
+            if analyze_chart(history,features,self.r.reward_risk)["experimental_signal"]!=features["side"]:
+                return False
+        features={**features,"chart_mode":self.chart_mode}
         if not self.multi:
             return super().queue(symbol, features, stamp, history, now)
         if (symbol in self.positions or not self.allowed(now) or not valid_feed_symbol("mexc", symbol)
@@ -181,6 +206,16 @@ class MexcPortfolioEngine(MexcSmartEngine):
         self.s["smart_used"][symbol]=features["setup_time"]
         self.event(f"{symbol} {features['side']} confirmed; awaiting fresh quote.",int(now))
         return True
+
+    def _open_quote(self,q,now,pending,entry,size):
+        super()._open_quote(q,now,pending,entry,size)
+        if self.s["position"]:self.s["position"]["chart_mode"]=pending.get("chart_mode","baseline")
+
+    def _exit_quote(self,q,c,raw,reason):
+        mode=self.s["position"].get("chart_mode","baseline")
+        closed=super()._exit_quote(q,c,raw,reason)
+        if closed:self.s["trades"][-1]["chart_mode"]=mode
+        return closed
 
     def _open_portfolio(self,q,now,pending):
         r,s=self.r,self.s
@@ -215,7 +250,7 @@ class MexcPortfolioEngine(MexcSmartEngine):
         fee=qty*entry*r.fee
         p=dict(symbol=q.symbol,side=pending["side"],direction=d,entry=entry,stop=stop,target=target,
                qty=qty,margin=qty*margin_unit,entry_fee=fee,opened=int(now),risk=qty*unit_loss,
-               contract=asdict(q.spec),modeled_fee=r.fee)
+               contract=asdict(q.spec),modeled_fee=r.fee,chart_mode=pending.get("chart_mode","baseline"))
         # Spread can be wider than the planned stop distance; don't enter in that case.
         raw=q.bid if d==1 else q.ask
         if (raw<=stop if d==1 else raw>=stop):return
@@ -245,7 +280,7 @@ class MexcPortfolioEngine(MexcSmartEngine):
         s["balance"]+=change;s["day_pnl"]+=change
         s["trades"].append(dict(symbol=q.symbol,side=p["side"],entry=p["entry"],exit=fill,
             qty=p["qty"],opened=p["opened"],closed=int(now),pnl=net,fees=fee+p["entry_fee"],
-            reason=reason+" · live quote",balance=s["balance"]))
+            reason=reason+" · live quote",balance=s["balance"],chart_mode=p.get("chart_mode","baseline")))
         self.positions.pop(q.symbol);self.marks.pop(q.symbol,None);self._sync_primary()
         self._position_event(q.symbol,f"Paper position closed: {reason}, net {net:+.2f} USDT.",now)
 
@@ -290,6 +325,13 @@ class MexcPortfolioEngine(MexcSmartEngine):
         data=super().status()
         ps=self.open_positions()
         used=sum(p["margin"] for p in ps)
+        stats={}
+        for mode in CHART_MODES:
+            trades=[t for t in self.s["trades"] if t.get("chart_mode","baseline")==mode]
+            wins=sum(t["pnl"]>0 for t in trades)
+            stats[mode]={"trades":len(trades),"net_pnl":sum(t["pnl"] for t in trades),
+                         "win_rate":wins/len(trades)*100 if trades else None}
+        data["chart_test"]={"mode":self.chart_mode,"performance":stats}
         data["portfolio"]={"manual_close_enabled":True,"max_positions":self.s["portfolio_limit"],"positions":ps,"used_margin":used,
                            "available_margin_estimate":max(0,min(self.s["balance"],self.equity())-used),
                            "reserved_risk":self.reserved_risk() if self.multi else sum(p["risk"] for p in ps),
@@ -321,10 +363,43 @@ class MexcPortfolioRunner(MexcSmartRunner):
     def __init__(self,*args,**kwargs):
         super().__init__(*args,**kwargs)
         self.attempted_quotes={}
+        self._reset_chart_counts()
+
+    def _reset_chart_counts(self):
+        self.chart_seen={}
+        self.chart_counts={"evaluated":0,"baseline_long":0,"baseline_short":0,
+                           "smc_long":0,"smc_short":0,"blocked":0}
 
     def reset(self):
         super().reset()
         self.attempted_quotes.clear()
+        self._reset_chart_counts()
+
+    def invalidate_chart_rows(self):
+        # Keep warmed candle histories; discard rows evaluated under old settings.
+        self.rows.clear()
+        self._reset_chart_counts()
+
+    def _chart_analysis(self,e,symbol,history,f,checks,meta,fresh,now):
+        if not f:return f,checks,meta
+        chart=analyze_chart(history,f,e.r.reward_risk)
+        chart["mode"]=e.chart_mode
+        stamp=history[-1]["time"]
+        # Count unique fresh symbol/candle observations, not fills or profits.
+        if fresh and stamp==int(now)//300*300-300 and stamp>self.chart_seen.get(symbol,0):
+            self.chart_seen[symbol]=stamp
+            if len(self.chart_seen)>4096:
+                oldest=min(self.chart_seen,key=self.chart_seen.get)
+                self.chart_seen.pop(oldest,None)
+            self.chart_counts["evaluated"]+=1
+            for key,signal in (("baseline",chart["baseline_signal"]),("smc",chart["experimental_signal"])):
+                if signal in ("LONG","SHORT"):self.chart_counts[key+"_"+signal.lower()]+=1
+            if chart["baseline_signal"] in ("LONG","SHORT") and chart["experimental_signal"]=="HOLD":
+                self.chart_counts["blocked"]+=1
+        meta={**meta,"chart_research":chart}
+        if e.chart_mode=="smc":
+            return {**f,"side":chart["experimental_signal"]},checks+chart["checks"],meta
+        return f,checks,meta
 
     def _marks_ready(self,e,now):
         return all(symbol in e.marks and self.last_quote_ms.get(symbol)==e.marks[symbol]["time_ms"]
@@ -332,6 +407,9 @@ class MexcPortfolioRunner(MexcSmartRunner):
                    for symbol in e.positions)
 
     def _valid_candidate(self,e,row,now):
+        chart=row.get("analysis",{}).get("timeframes",{}).get("chart_research")
+        if chart and (chart["mode"]!=e.chart_mode or self.rows.get(row["symbol"]) is not row):return False
+        if e.chart_mode=="smc" and not chart:return False
         return (not e.multi or (row["symbol"] not in e.positions and self._marks_ready(e,now))) and super()._valid_candidate(e,row,now)
 
     def _candidate(self,e,now):
@@ -412,6 +490,7 @@ class MexcPortfolioRunner(MexcSmartRunner):
 
     def status(self,now=None):
         data=super().status(now)
+        data["chart_counts"]=dict(self.chart_counts)
         e=self.get_engine()
         if not e.multi:return data
         now=self.clock() if now is None else now

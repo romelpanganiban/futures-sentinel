@@ -7,7 +7,7 @@
 .tf-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:14px 0}.tf-card{padding:12px;background:#101822;border:1px solid var(--line);border-radius:10px;min-width:0}.tf-card b{display:block;font-size:16px;margin:4px 0;overflow-wrap:anywhere}.tf-card .muted{line-height:1.5}.tf-grid[hidden]{display:none}@media(max-width:420px){.tf-grid{grid-template-columns:1fr}.tf-card{padding:10px}}
 
 .account-form{display:flex;flex-wrap:wrap;align-items:end;gap:10px;margin:10px 0 16px}.account-form label{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--muted);flex:1;min-width:130px}.account-form input{min-height:44px;width:100%;background:#101822;border:1px solid var(--line);border-radius:9px;padding:9px 10px;color:#ecf3fa;font:inherit}.account-form button{flex-shrink:0}.account-table .active-account{color:var(--green);font-weight:700}.account-table button{padding:5px 10px;min-height:36px}.account-note{margin:8px 0;color:var(--muted);font-size:12px}.account-message{min-height:18px;font-size:12px;color:var(--gold)}
-[hidden]{display:none!important}#runstate{white-space:normal;text-align:center;max-width:48%}select#max-positions,select#reward-risk,select#watchlist-add-select,select#market-view{background:#111923;color:inherit;border:1px solid #2a3946;border-radius:8px;padding:12px;min-height:44px;width:100%;font:inherit}#acknowledge-halt{width:auto;min-height:0;display:inline-block}.watch-chips{display:flex;flex-wrap:wrap;gap:7px;margin:9px 0 13px}.watch-chip{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);padding:4px 7px 4px 10px;border-radius:999px;background:#101822;max-width:100%;font-weight:600}.watch-chip button{padding:4px 9px;min-height:34px;border-radius:999px}.watch-chip small{font-weight:400;color:var(--muted)}.watchlist-add{flex:1;min-width:155px}.watchlist-row{display:flex;gap:8px;align-items:end;flex-wrap:wrap}.watchlist-row label{display:block;font-size:12px;color:var(--muted);min-width:0}.scan-view{margin:8px 0 13px}.scan-view label{display:block;margin-bottom:4px}.watchlist-compact{table-layout:fixed;white-space:normal}.watchlist-compact td,.watchlist-compact th{padding:8px 5px;overflow-wrap:anywhere}.watchlist-compact th:first-child{width:27%}.watchlist-compact th:nth-child(2){width:33%}.watchlist-compact th:nth-child(3){width:15%}.watchlist-compact th:last-child{width:25%}.watchlist-compact .muted{display:block;font-size:10px}
+[hidden]{display:none!important}#runstate{white-space:normal;text-align:center;max-width:48%}select#chart-mode,select#max-positions,select#reward-risk,select#watchlist-add-select,select#market-view{background:#111923;color:inherit;border:1px solid #2a3946;border-radius:8px;padding:12px;min-height:44px;width:100%;font:inherit}#acknowledge-halt{width:auto;min-height:0;display:inline-block}.watch-chips{display:flex;flex-wrap:wrap;gap:7px;margin:9px 0 13px}.watch-chip{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);padding:4px 7px 4px 10px;border-radius:999px;background:#101822;max-width:100%;font-weight:600}.watch-chip button{padding:4px 9px;min-height:34px;border-radius:999px}.watch-chip small{font-weight:400;color:var(--muted)}.watchlist-add{flex:1;min-width:155px}.watchlist-row{display:flex;gap:8px;align-items:end;flex-wrap:wrap}.watchlist-row label{display:block;font-size:12px;color:var(--muted);min-width:0}.scan-view{margin:8px 0 13px}.scan-view label{display:block;margin-bottom:4px}.watchlist-compact{table-layout:fixed;white-space:normal}.watchlist-compact td,.watchlist-compact th{padding:8px 5px;overflow-wrap:anywhere}.watchlist-compact th:first-child{width:27%}.watchlist-compact th:nth-child(2){width:33%}.watchlist-compact th:nth-child(3){width:15%}.watchlist-compact th:last-child{width:25%}.watchlist-compact .muted{display:block;font-size:10px}
 </style></head><body><main>
 <header><div><h1>Futures Sentinel</h1><span id="feed" class="sub">Connecting…</span></div><span class="pill">PAPER ONLY</span></header>
 <section class="panel"><div class="topline"><div><span id="account-label" class="muted">Simulated account equity</span><div id="equity" class="big">—</div><div id="pnl">—</div></div><div id="runstate" class="pill">Connecting</div></div>
@@ -30,6 +30,7 @@
 <label>Reward-to-risk<select id="reward-risk"><option value="2">2:1</option><option value="3">3:1</option></select></label>
 <label><span id="floor-unit">Minimum account equity (USDT)</span><input id="equity-floor" type="number" min="0.01" max="1000000" step="0.01" placeholder="80 (blank = disabled)"></label>
 <label id="portfolio-mode-label" hidden>Simultaneous positions<select id="max-positions"><option value="1">1 · Single position</option><option value="2">2 · Shared portfolio</option></select></label>
+<label id="chart-mode-label" hidden>Paper chart strategy<select id="chart-mode"><option value="baseline">A · Baseline (9 checks)</option><option value="smc">B · Experimental SMC (12 checks)</option></select></label>
 <label id="acknowledge-label" hidden><input type="checkbox" id="acknowledge-halt"> Acknowledge protection halt and review a new floor</label>
 <button id="save-risk" class="primary" type="submit" disabled>Save risk settings</button>
 </form>
@@ -44,6 +45,7 @@
 <section class="panel" id="watchlist-panel" hidden aria-label="Market watchlist">
 <div class="topline"><h2 id="watchlist-heading">Market watchlist</h2><span id="watchlist-count" class="muted">Loading…</span></div>
 <div id="smart-summary" hidden><div id="smart-progress" class="rows"></div><p id="smart-note" class="muted"></p></div>
+<div id="chart-test-summary" hidden><h3>Chart strategy comparison</h3><div id="chart-comparison-values" class="rows"></div><p class="muted">Signal counts compare both strategies on the same fresh scans since startup or settings/account change. Closed paper trades are grouped by entry strategy in this wallet, not simultaneous A/B performance.</p></div>
 <form id="watchlist-form">
 <div class="watchlist-row">
 <label class="watchlist-add">Add a market<select id="watchlist-add-select" aria-label="Select a coin to add"><option value="">Loading markets…</option></select></label>
@@ -61,6 +63,11 @@
 <section class="panel"><div class="topline"><h2>Market scan</h2><span id="scan-state" class="scan-state">Waiting for check</span></div>
 <div class="scan-view" id="market-view-panel" hidden><label for="market-view" class="muted">View market details</label><select id="market-view"><option value="">Auto · bot focus</option></select><p id="market-view-note" class="muted"></p></div><div id="scan-health" class="rows"></div><p id="scan-reason" class="scan-copy">Waiting for a completed candle to analyze.</p>
 <div id="scan-indicators" class="rows"></div>
+<section id="chart-research" hidden>
+<h3>Experimental chart analysis</h3><div id="chart-research-values" class="rows"></div>
+<div class="scroll"><table><thead><tr><th>Extra chart check</th><th>Long</th><th>Short</th></tr></thead><tbody id="chart-research-checks"></tbody></table></div>
+<p class="muted" id="chart-research-note"></p>
+</section>
 <div id="perp-reference" hidden>
   <h3 style="font-size:13px;margin:15px 0 4px">Perpetual reference data</h3>
   <div id="perp-values" class="rows"></div>
@@ -156,6 +163,7 @@ function renderScan(s){
   const current=s.history?.[s.history.length-1];
   set('scan-reason',view?.error||latest?.reason||'Waiting for a new completed candle. Prior paper history retained.');
   details(el('scan-indicators'),[['Last closed '+minutes+'m price',current?price(current.close)+' '+(s.price_unit||'USDT'):'—'],['Technical signal',s.last_signal||'—'],['EMA 9 (15m)',f?price(f.ema9):'—'],['EMA 21 (15m)',f?price(f.ema21):'—'],['Volume ratio (15m)',f?metric(f.volume_ratio)+'×':'—'],['ATR / price (15m)',f?metric(f.atr/(f.setup_price||f.price)*100)+'%':'—'],['Pending candidate',s.pending?s.pending.side:'None']]);
+  renderChartResearch(s,meta.chart_research);
   const ref=s.perpetual_reference;
   el('perp-reference').hidden=!ref;
   if(ref){
@@ -171,6 +179,42 @@ function renderScan(s){
   logItems(el('scan-history'),entries.slice(-30).reverse(),t=>time(t)+' UTC','Waiting for the next completed candle.');
 }
 
+function chartModeName(mode){return mode==='smc'?'B · Experimental SMC':'A · Baseline';}
+function renderChartResearch(s,c){
+  el('chart-research').hidden=!s.chart_test;
+  if(!s.chart_test)return;
+  const ready=c?.ready===true;
+  const level=v=>v==null?'None in lookback':price(v);
+  const gap=g=>g?price(g.lower)+' – '+price(g.upper)+(g.near?' · near':' · distant')+(g.retested?' · retested':''):'None active';
+  const b=c?.structure?.last_break;
+  details(el('chart-research-values'),[['Active strategy',chartModeName(s.chart_test.mode)],
+    ['Baseline technical signal',c?.baseline_signal||'Waiting'],['Experimental technical signal',ready?c.experimental_signal:'Waiting'],
+    ['15m structure',ready?c.structure.bias:'—'],['Last confirmed break',b?b.kind+' · '+b.side+' @ '+price(b.level):'—'],
+    ['Bullish FVG',ready?gap(c.gaps.long):'—'],['Bearish FVG',ready?gap(c.gaps.short):'—'],
+    ['Nearest support',ready?level(c.support):'—'],['Nearest resistance',ready?level(c.resistance):'—'],
+    ['Estimated target distance',ready?price(c.target_room):'—']]);
+  const table=el('chart-research-checks');table.replaceChildren();
+  for(const check of c?.checks||[]){
+    const tr=document.createElement('tr');
+    for(const v of [check.name,check.long?'Pass':'Wait',check.short?'Pass':'Wait']){
+      const td=document.createElement('td');td.textContent=v;td.className=v==='Pass'?'yes':v==='Wait'?'no':'';tr.append(td);
+    }
+    table.append(tr);
+  }
+  set('chart-research-note',(ready?'':'Waiting for sufficient contiguous closed candles. ')+(s.chart_test.mode==='smc'?'All three additional checks are required.':'Shadow analysis only; these checks do not block baseline entries.')+' Zones and swing levels are heuristic estimates, not guarantees. Execution and risk gates still apply.');
+}
+function renderChartComparison(s){
+  el('chart-test-summary').hidden=!s.chart_test;
+  if(!s.chart_test)return;
+  const c=s.chart_counts||{},p=s.chart_test.performance||{};
+  const perf=m=>{const v=p[m]||{};return (v.trades||0)+' trades · '+money(v.net_pnl||0)+' · '+(v.win_rate==null?'—':metric(v.win_rate)+'%')+' wins';};
+  details(el('chart-comparison-values'),[['Active strategy',chartModeName(s.chart_test.mode)],
+    ['Fresh symbol/candle observations',String(c.evaluated||0)],
+    ['A · Baseline signals',(c.baseline_long||0)+' L / '+(c.baseline_short||0)+' S'],
+    ['B · Experimental signals',(c.smc_long||0)+' L / '+(c.smc_short||0)+' S'],
+    ['Baseline signals blocked by extra checks',String(c.blocked||0)],
+    ['A · Closed paper performance',perf('baseline')],['B · Closed paper performance',perf('smc')]]);
+}
 function renderAccounts(s){
   const active=s.paper_account;
   if(!active)return;
@@ -221,7 +265,7 @@ el('account-form').addEventListener('submit',async event=>{
 });
 
 let settingsAccount=null,riskKey=null,watchKey=null,riskDirty=false,watchDirty=false,watchDraft=[],marketView="",marketViewKey=null,catalogKey=null;
-for(const id of ['reward-risk','equity-floor','acknowledge-halt','max-positions'])el(id).addEventListener('input',()=>riskDirty=true);
+for(const id of ['reward-risk','equity-floor','acknowledge-halt','max-positions','chart-mode'])el(id).addEventListener('input',()=>riskDirty=true);
 el('market-view').addEventListener('change',()=>{marketView=el('market-view').value;if(last)renderScan(last)});
 el('watchlist-add-select').addEventListener('change',()=>{if(last)renderSettings(last)});
 el('add-watchlist').addEventListener('click',()=>{
@@ -232,8 +276,8 @@ el('add-watchlist').addEventListener('click',()=>{
 function renderSettings(s){
   const changed=settingsAccount!==s.active_account_id;
   if(changed){settingsAccount=s.active_account_id;riskDirty=false;watchDirty=false;marketView='';marketViewKey=null;catalogKey=null;set('risk-message','');set('watchlist-message','');set('control-message','');}
-  const rk=JSON.stringify([s.rules.reward_risk,s.rules.equity_floor,s.account_halted,s.portfolio?.max_positions]);
-  if(changed||(!riskDirty&&rk!==riskKey)){el('reward-risk').value=String(s.rules.reward_risk);el('equity-floor').value=s.rules.equity_floor??'';el('acknowledge-halt').checked=false;el('max-positions').value=String(s.portfolio?.max_positions||1);}
+  const rk=JSON.stringify([s.rules.reward_risk,s.rules.equity_floor,s.account_halted,s.portfolio?.max_positions,s.chart_test?.mode]);
+  if(changed||(!riskDirty&&rk!==riskKey)){el('reward-risk').value=String(s.rules.reward_risk);el('equity-floor').value=s.rules.equity_floor??'';el('acknowledge-halt').checked=false;el('max-positions').value=String(s.portfolio?.max_positions||1);el('chart-mode').value=s.chart_test?.mode||'baseline';}
   riskKey=rk;
   set('protection-state',s.account_halted?'STOPPED · manual review required':s.rules.equity_floor==null?'Equity floor disabled':'Floor '+money(s.rules.equity_floor));
   el('protection-state').className=s.account_halted?'negative':'muted';
@@ -251,6 +295,8 @@ function renderSettings(s){
     }
   }
   el('portfolio-mode-label').hidden=!s.portfolio;el('max-positions').disabled=!editable;
+  el('chart-mode-label').hidden=!s.chart_test;el('chart-mode').disabled=!editable;
+  renderChartComparison(s);
   el('watchlist-panel').hidden=!s.scanner_enabled;
   if(!s.scanner_enabled)return;
   const smart=s.smart_enabled===true, scan=s.smart_scan||{};
@@ -320,7 +366,7 @@ el('risk-form').addEventListener('submit',async e=>{
   e.preventDefault();if(!last)return;
   const floor=el('equity-floor').value;
   if(last.account_halted&&!el('acknowledge-halt').checked){set('risk-message','Acknowledge the halt to change settings.');return;}
-  const ok=await accountRequest('/api/paper/risk',{expected_id:last.active_account_id,reward_risk:Number(el('reward-risk').value),equity_floor:floor===''?null:Number(floor),acknowledge:el('acknowledge-halt').checked,...(last.portfolio?{max_positions:Number(el('max-positions').value)}:{})},'risk-message');
+  const ok=await accountRequest('/api/paper/risk',{expected_id:last.active_account_id,reward_risk:Number(el('reward-risk').value),equity_floor:floor===''?null:Number(floor),acknowledge:el('acknowledge-halt').checked,...(last.portfolio?{max_positions:Number(el('max-positions').value)}:{}),...(last.chart_test?{chart_mode:el('chart-mode').value}:{})},'risk-message');
   if(ok){riskDirty=false;riskKey=null;set('risk-message','Saved. Review protection and explicitly start the bot when ready.');await refresh();}
 });
 el('watchlist-form').addEventListener('submit',async e=>{
@@ -368,6 +414,7 @@ function renderPositions(s){
   for(const p of ps){
     const block=document.createElement('div');block.className='rows';
     const rows=[['Market',p.symbol||s.symbol],['Direction',p.side],['Entry',price(p.entry)],['Stop-loss',price(p.stop)],['Take-profit',price(p.target)],['Margin',money(p.margin)],['Planned risk',money(p.risk)]];
+    if(s.chart_test)rows.push(['Entry strategy',chartModeName(p.chart_mode)]);
     if(s.smart_enabled){
       const info=s.smart_scan?.position_quotes?.[p.symbol]||s.smart_scan||{},q=info.quote,v=q?(p.direction===1?q.bid:q.ask):null;
       rows.push(['Live exit-side quote',v==null?'—':price(v)+' '+(s.price_unit||'USDT')],['Quote updated',q?localTime(q.time_ms/1000):'—'],['Quote freshness',info.quote_fresh?'Live':'Stale / awaiting quote'],['Estimated net position P&L',q?money(info.position_pnl):'—']);
@@ -387,7 +434,7 @@ function renderPositions(s){
 function render(s){last=s;renderAccounts(s);renderSettings(s);renderUnattended(s);const currency=s.wallet_currency||'USDT';set('equity-unit','Equity history ('+currency+') · last 500 '+(s.smart_enabled?'samples':'candles'));set('balance-unit','Starting balance (virtual '+currency+')');set('floor-unit','Minimum account equity ('+currency+')');set('feed',(s.feed==='demo'?'Synthetic demo · accelerated time':s.feed==='coins'?'Coins.ph spot proxy · '+(s.strategy==='multi'?'1h / 15m / 5m':'15m baseline')+' · not futures':s.feed==='hyperliquid'?'Hyperliquid perpetual trade candles · '+(s.strategy==='multi'?'1h / 15m / 5m':'15m baseline')+' · USDC paper wallet':'MEXC public futures candles · '+(s.strategy==='multi'?'1h / 15m / 5m':'15m baseline'))+' · '+(s.smart_enabled?'Smart scanner · '+s.symbol:s.scanner_enabled?'Watchlist · '+s.symbol:s.symbol));set('equity',money(s.equity)+(s.smart_enabled&&s.position&&!s.smart_scan?.quote_fresh?' (stale estimate)':''));set('account-label',(s.smart_enabled?'Shared smart paper equity':s.scanner_enabled?'Shared watchlist paper equity':s.strategy==='multi'?'Multi-timeframe simulated equity':'Baseline simulated account equity')+' · '+currency);set('pnl',(s.net_pnl>=0?'+':'')+money(s.net_pnl)+(s.smart_enabled&&s.feed==='mexc'?' modeled net · funding excluded':' net since start'));el('pnl').className=s.net_pnl>=0?'positive':'negative';set('balance',money(s.balance));set('win',s.win_rate===null?'—':s.win_rate.toFixed(1)+'%');set('trades',s.trade_count);set('dd',(s.max_drawdown*100).toFixed(1)+'%');set('runstate',s.account_halted?'Account protection locked':s.paused?'Entries paused':'Paper bot running');set('signal','Last signal: '+s.last_signal+' · AI review '+(s.ai_review?'on':'off')+' · candle '+time(s.last_time));set('warning',s.account_halted?'Account equity floor triggered. New entries locked. '+(s.error||'Review and acknowledge the halt in Paper risk protection.'):s.resume_blocker||s.error||'Live orders locked. No real funds connected.');el('resume').disabled=busy||!s.paused||!!s.resume_blocker||!!s.error||s.account_halted;el('pause').disabled=busy||(s.paused&&!s.smart_scan?.auto_recovery_pending);el('step').hidden=s.feed!=='demo';el('step').disabled=busy;
 details(el('rules'),[['Starting capital',money(s.rules.starting_balance)],['Maximum planned risk',(s.rules.risk_fraction*100)+'%'],['Daily loss cutoff',(s.rules.daily_loss_fraction*100)+'%'],['Leverage',s.rules.leverage+'x isolated simulation'],['Reward:risk',s.rules.reward_risk+':1'],['Minimum equity',s.rules.equity_floor==null?'Disabled':money(s.rules.equity_floor)],['Daily realized P&L',money(s.day_pnl)]]);
 renderPositions(s);
-el('events').replaceChildren();for(let e of s.events.slice(-15).reverse()){let b=document.createElement('div'),t=document.createElement('time');b.className='log';t.textContent=time(e.time);b.append(t,document.createTextNode(e.message));el('events').append(b)}el('journal').replaceChildren();for(let t of s.trades.slice(-100).reverse()){let row=document.createElement('tr');[time(t.closed),(t.symbol?t.symbol+' · ':'')+t.side,price(t.entry),price(t.exit),money(t.fees),money(t.pnl),t.reason].forEach((v,i)=>{let cell=document.createElement('td');cell.textContent=v;if(i===5)cell.className=t.pnl>=0?'positive':'negative';row.append(cell)});el('journal').append(row)}el('empty').hidden=s.trades.length>0;renderScan(s);draw(s.equity_curve)}
+el('events').replaceChildren();for(let e of s.events.slice(-15).reverse()){let b=document.createElement('div'),t=document.createElement('time');b.className='log';t.textContent=time(e.time);b.append(t,document.createTextNode(e.message));el('events').append(b)}el('journal').replaceChildren();for(let t of s.trades.slice(-100).reverse()){let row=document.createElement('tr');[time(t.closed),(t.symbol?t.symbol+' · ':'')+t.side+(s.chart_test?' · '+chartModeName(t.chart_mode):''),price(t.entry),price(t.exit),money(t.fees),money(t.pnl),t.reason].forEach((v,i)=>{let cell=document.createElement('td');cell.textContent=v;if(i===5)cell.className=t.pnl>=0?'positive':'negative';row.append(cell)});el('journal').append(row)}el('empty').hidden=s.trades.length>0;renderScan(s);draw(s.equity_curve)}
 async function refresh(){if(signingIn)return;const version=++refreshVersion;try{let r=await fetch('/api/status',{cache:'no-store'});if(r.status===401){signInAgain();return;}if(!r.ok)throw Error('Dashboard unavailable');const data=await r.json();if(version===refreshVersion)render(data)}catch(e){if(version!==refreshVersion)return;set('warning','Cannot connect to the bot. Check that Termux or the host is running.');set('scan-state','Dashboard disconnected');el('scan-state').className='scan-state negative';}}
 async function act(a){
   if(busy||signingIn)return;

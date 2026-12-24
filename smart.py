@@ -261,6 +261,10 @@ class SmartRunner:
     def _set_catalog(self,universe,metadata):
         self.universe=universe
 
+    def _chart_analysis(self,e,symbol,history,f,checks,meta,fresh,now):
+        # Optional research hook; non-MEXC feeds retain the existing strategy.
+        return f,checks,meta
+
     def scan(self):
         """One fair, budgeted scan batch. Network I/O never holds the state lock."""
         now=self.clock()
@@ -329,8 +333,12 @@ class SmartRunner:
                 f,checks,meta=analyzer.analyze()
                 stamp=h[-1]["time"]
                 fresh=bool(last[symbol] and len(bars)==1)
+                f,checks,meta=self._chart_analysis(e,symbol,h,f,checks,meta,fresh,current)
                 signal=f["side"] if f else "Warm-up"
                 reason=(analyzer.warmup_reason(meta) if not f else "All closed-candle filters pass." if signal!="HOLD" else "One or more entry filters are not met.")
+                chart=meta.get("chart_research")
+                if chart and chart["mode"]=="smc" and signal=="HOLD" and chart["baseline_signal"] in ("LONG","SHORT"):
+                    reason="Experimental chart checks blocked the baseline "+chart["baseline_signal"]+" signal."
                 if not fresh and signal in ("LONG","SHORT"):reason="Warm-up/catch-up signal; await a fresh candle."
                 analysis={"time":stamp,"signal":signal,"price":h[-1]["close"],"indicators":f,
                           "checks":checks,"timeframes":meta,"reason":reason,"entry_eligible":fresh}
@@ -368,7 +376,8 @@ class SmartRunner:
                 if self._valid_candidate(e,candidate,current):
                     if e.queue(symbol,candidate["analysis"]["indicators"],candidate["time"],self.histories[symbol],current):
                         self.pending_started=current;self.save()
-            elif candidate and not approved:
+            elif candidate and not approved and (not candidate["analysis"]["timeframes"].get("chart_research")
+                                                 or self._valid_candidate(e,candidate,current)):
                 e.s["smart_used"][candidate["symbol"]]=candidate["analysis"]["indicators"]["setup_time"]
                 e.event("AI review vetoed or unavailable; smart candidate skipped.",int(current));self.save()
             return sum(len(b) for b in results.values()),self.scan_error

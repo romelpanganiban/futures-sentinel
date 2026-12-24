@@ -22,6 +22,10 @@ from paper_accounts import atomic_json, scope_lease
 from phone import make_server
 from portfolio import MexcPortfolioEngine, MexcPortfolioRunner
 from smart import MIN_VOLUME, QUOTE_AGE, SmartRunner
+from chart_extras import extra_analysis
+from trade_research import entry_plan, breakdown, compact_record
+from multi import aggregate
+from market import valid_feed_symbol
 
 ROOT = Path(__file__).resolve().parent
 MODES = ("baseline", "smc")
@@ -29,6 +33,51 @@ NAMES = {"baseline": "RSI / EMA baseline", "smc": "Baseline + FVG / SMC"}
 WEEK = 7 * 86400
 BALANCE = 100.0
 FLOOR = 80.0
+
+
+class ComparisonEngine(MexcPortfolioEngine):
+    """Research-only entry-plan attribution; fixed enhanced gate on new B runs."""
+    def __init__(self, rules, state=None, enhanced=False):
+        self.enhanced=enhanced
+        if state is not None:
+            state=dict(state)
+            state["paper_risk"]=dict(state["paper_risk"])
+            marker=state["paper_risk"].pop("comparison_smc_schema",None)
+            if (marker==1)!=enhanced or marker not in (None,1):
+                raise ValueError("Comparison SMC strategy marker mismatch; no history reset.")
+        super().__init__(rules,state)
+        if enhanced:self.s["paper_risk"]["comparison_smc_schema"]=1
+
+    def configure_risk(self,*args,**kwargs):
+        super().configure_risk(*args,**kwargs)
+        if self.enhanced:self.s["paper_risk"]["comparison_smc_schema"]=1
+
+    def queue(self,symbol,features,stamp,history,now):
+        if self.enhanced:
+            if (not history or history[-1]["time"]!=stamp or features.get("side") not in ("LONG","SHORT")):
+                return False
+            extra=extra_analysis(history,features)
+            if not extra["ready"] or not all(c[features["side"].lower()] for c in extra["checks"]):
+                return False
+        return super().queue(symbol,features,stamp,history,now)
+
+    def _open_quote(self,q,now,pending,entry,size):
+        super()._open_quote(q,now,pending,entry,size)
+        p=self.s["position"]
+        if p and pending.get("entry_plan"):
+            p["entry_plan"]=deepcopy(pending["entry_plan"])
+            fill=p["target"]*(1-p["direction"]*self.r.slippage)
+            p["planned_target_pnl"]=(p["direction"]*p["qty"]*(fill-p["entry"])
+                                      -p["entry_fee"]-p["qty"]*fill*self.r.fee)
+
+    def _exit_quote(self,q,c,raw,reason):
+        p=self.s["position"]
+        plan=deepcopy(p.get("entry_plan"))
+        execution={k:p.get(k) for k in ("stop","target","risk","margin","entry_fee","planned_target_pnl")}
+        closed=super()._exit_quote(q,c,raw,reason)
+        if closed:
+            self.s["trades"][-1].update(entry_plan=plan,**execution)
+        return closed
 
 
 class ComparisonRunner(MexcPortfolioRunner):
@@ -40,6 +89,7 @@ class ComparisonRunner(MexcPortfolioRunner):
     """
     def __init__(self, run, market=None, clock=time.time):
         self.run = run
+        self.enhanced_signals=0
         super().__init__(run.lock, lambda: run.engines["baseline"], run.save,
                          review=None, min_volume=MIN_VOLUME, market=market,
                          clock=clock, auto_recover=False)
@@ -48,6 +98,18 @@ class ComparisonRunner(MexcPortfolioRunner):
         # Every scan/connection fault from the inherited runner is shared.
         self.cancel_recovery()
         self.run.pause_entries(reason, now)
+
+    def _chart_analysis(self,e,symbol,history,f,checks,meta,fresh,now):
+        previous=self.chart_seen.get(symbol,0)
+        f,checks,meta=super()._chart_analysis(e,symbol,history,f,checks,meta,fresh,now)
+        if not f:return f,checks,meta
+        extra=extra_analysis(history,f)
+        chart=meta["chart_research"]
+        side=chart["experimental_signal"]
+        enhanced=side if side in ("LONG","SHORT") and extra["ready"] and all(c[side.lower()] for c in extra["checks"]) else "HOLD"
+        if self.chart_seen.get(symbol,0)>previous and enhanced!="HOLD":
+            self.enhanced_signals+=1
+        return f,checks,{**meta,"chart_extra":extra,"enhanced_signal":enhanced}
 
     def _candidate(self, e, now):
         # Invoked by SmartRunner.scan with the common state lock held.
@@ -68,7 +130,9 @@ class ComparisonRunner(MexcPortfolioRunner):
                 if not chart:
                     continue
                 f = row["analysis"]["indicators"]
-                side = chart["baseline_signal" if mode == "baseline" else "experimental_signal"]
+                meta=row["analysis"]["timeframes"]
+                side = (chart["baseline_signal"] if mode=="baseline" else
+                        meta.get("enhanced_signal","HOLD") if self.run.enhanced else chart["experimental_signal"])
                 if side not in ("LONG", "SHORT"):
                     continue
                 # Both see the same baseline feature vector, then B adds gates.
@@ -80,8 +144,11 @@ class ComparisonRunner(MexcPortfolioRunner):
                          -r["analysis"]["indicators"]["volume_ratio"], r["symbol"]), default=None)
             if chosen:
                 symbol = chosen["symbol"]
-                wallet.queue(symbol, chosen["analysis"]["indicators"], chosen["time"],
-                             self.histories[symbol], now)
+                f=chosen["analysis"]["indicators"]
+                if wallet.queue(symbol,f,chosen["time"],self.histories[symbol],now):
+                    meta=chosen["analysis"]["timeframes"]
+                    extra=meta.get("chart_extra") or extra_analysis(self.histories[symbol],f)
+                    wallet.s["pending"]["entry_plan"]=entry_plan(symbol,chosen,mode,self.run.enhanced,extra,wallet.r.reward_risk,self.histories[symbol])
         # Parent scan persists both accounts after this hook. Returning None
         # prevents the parent from dispatching A a second time.
         return None
@@ -209,11 +276,13 @@ class ComparisonRunner(MexcPortfolioRunner):
 
 class PaperComparison:
     """Fixed experiment configuration and atomic persistence of both wallets."""
-    def __init__(self, path, reward_risk=None, market=None, clock=time.time):
+    def __init__(self, path, reward_risk=None, market=None, clock=time.time, enhanced=None):
         self.path = Path(path)
         self.lock = threading.RLock()
         self.clock = clock
         self.storage_error = None
+        self.alerts=None
+        self.alert_error=None
         self.scan_error = None
         self.resume_at = math.inf
         self.engines = {}
@@ -223,6 +292,10 @@ class PaperComparison:
             if data.get("schema") != 1 or set(data.get("wallets", {})) != set(MODES):
                 raise ValueError("Invalid comparison state; no wallet was reset.")
             self.meta = data["experiment"]
+            variant=self.meta.setdefault("smc_variant","classic")
+            if variant not in ("classic","enhanced") or (enhanced is not None and enhanced!=(variant=="enhanced")):
+                raise ValueError("Existing SMC rules are fixed. Use a new run ID for an enhanced test.")
+            self.enhanced=variant=="enhanced"
             self.samples = data.get("equity_samples",self.samples)
             if not isinstance(self.samples,dict) or set(self.samples)!=set(MODES):
                 raise ValueError("Invalid comparison equity samples; no reset.")
@@ -248,8 +321,8 @@ class PaperComparison:
                         or state["paper_risk"].get("reward_risk") != rr
                         or state["paper_risk"].get("equity_floor") != FLOOR):
                     raise ValueError("Comparison strategies or fixed risk settings mismatch; no reset.")
-                e = MexcPortfolioEngine(Rules(starting_balance=BALANCE, reward_risk=rr,
-                                              equity_floor=FLOOR), state)
+                e = ComparisonEngine(Rules(starting_balance=BALANCE, reward_risk=rr,
+                                              equity_floor=FLOOR), state, enhanced=self.enhanced and mode=="smc")
                 if completed is not None and (e.s["position"] or e.s["pending"]):
                     raise ValueError("Completed comparison has unresolved position; no reset.")
                 e.pause(True)
@@ -258,11 +331,13 @@ class PaperComparison:
             rr = 2 if reward_risk is None else reward_risk
             if type(rr) is not int or rr not in (2,3):
                 raise ValueError("Reward:risk must be 2 or 3.")
+            self.enhanced=bool(enhanced)
             self.meta = dict(reward_risk=rr, started_at=None, ends_at=None,
-                             stopped_at=None, completed_at=None, stop_reason=None)
+                             stopped_at=None, completed_at=None, stop_reason=None,
+                             smc_variant="enhanced" if self.enhanced else "classic")
             for mode in MODES:
-                e = MexcPortfolioEngine(Rules(starting_balance=BALANCE, reward_risk=rr,
-                                              equity_floor=FLOOR))
+                e = ComparisonEngine(Rules(starting_balance=BALANCE, reward_risk=rr,
+                                              equity_floor=FLOOR), enhanced=self.enhanced and mode=="smc")
                 e.configure_risk(rr, FLOOR, chart_mode=mode, max_positions=1)
                 self.engines[mode] = e
         self.runner = ComparisonRunner(self, market=market, clock=clock)
@@ -428,6 +503,45 @@ class PaperComparison:
                 return refuse(503, self.storage_error or "Could not save comparison state.")
             return 200, {"ok": True, "mode": "PAPER"}
 
+    def chart(self,symbol):
+        """Read only the selected cached market; no additional network call."""
+        with self.lock:
+            if not valid_feed_symbol("mexc",symbol):
+                raise ValueError("Select a valid MEXC perpetual market.")
+            h=self.runner.histories.get(symbol,[])
+            row=self.runner.rows.get(symbol,{})
+            a=row.get("analysis",{})
+            meta=a.get("timeframes",{})
+            # Only completed aggregated bars; do not build missing candles.
+            bars=aggregate(h[-(60*3+3):],900)[-60:]
+            now=self.clock()
+            return {"symbol":symbol,"candles":deepcopy(bars),
+                "fresh":bool(h and row.get("time")==int(now)//300*300-300 and not row.get("error") and not self.runner.shared_error(now)),
+                "signal":row.get("signal","Waiting for candles"),"chart":deepcopy(meta.get("chart_research")),
+                "extra":deepcopy(meta.get("chart_extra")),"enhanced_signal":meta.get("enhanced_signal","HOLD"),
+                "positions":[{"account":mode,**compact_record(e.s["position"])} for mode,e in self.engines.items()
+                             if e.s["position"] and e.s["position"]["symbol"]==symbol]}
+
+    def plan_chart(self,account,symbol,signal):
+        with self.lock:
+            if account not in MODES or not valid_feed_symbol("mexc",symbol) or type(signal) is not int:
+                raise ValueError("Invalid recorded plan reference.")
+            s=self.engines[account].s
+            for record in [s["position"],s["pending"],*reversed(s["trades"])]:
+                p=(record or {}).get("entry_plan")
+                if p and p["symbol"]==symbol and p["signal_time"]==signal and p.get("candles"):
+                    # The candles end at the historical signal. Outcome prices
+                    # can be shown as labeled levels, never as invented candles.
+                    levels={"account":account,"entry":record.get("entry",p["reference_price"]),
+                            "stop":record.get("stop",p["estimated_stop"]),
+                            "target":record.get("target",p["estimated_target"]),
+                            "exit":record.get("exit")}
+                    return {"symbol":symbol,"candles":deepcopy(p["candles"]),"archived":True,
+                            "signal_time":signal,"signal":p["side"],"chart":deepcopy(p["chart"]),
+                            "extra":deepcopy(p["extra"]),"enhanced_signal":"Archived plan",
+                            "positions":[levels],"outcome":record.get("pnl")}
+            raise ValueError("Recorded plan chart not available.")
+
     def status(self):
         with self.lock:
             now = self.clock()
@@ -441,7 +555,7 @@ class PaperComparison:
                 gross_wins = sum(t["pnl"] for t in trades if t["pnl"] > 0)
                 gross_losses = -sum(t["pnl"] for t in trades if t["pnl"] < 0)
                 realized = sum(t["pnl"] for t in trades)
-                wallets.append(dict(id=mode, name=NAMES[mode], starting_balance=BALANCE,
+                wallets.append(dict(id=mode, name=("Baseline + enhanced SMC" if mode=="smc" and self.enhanced else NAMES[mode]), checks=9 if mode=="baseline" else 14 if self.enhanced else 12, starting_balance=BALANCE,
                     equity=e.equity(), realized_pnl=realized, net_pnl=e.equity()-BALANCE,
                     balance=s["balance"], trade_count=len(trades), wins=wins, losses=losses,
                     breakeven=len(trades)-wins-losses, win_rate=100*wins/len(trades) if trades else None,
@@ -451,19 +565,22 @@ class PaperComparison:
                     paused=s["paused"], halted=s["account_halted"],
                     resume_blocker=e.resume_blocker(),
                     daily_blocked=(s["day"]==day_at(now) and s["day_pnl"]<=-s["day_start"]*e.r.daily_loss_fraction),
-                    position=deepcopy(s["position"]),
-                    pending=deepcopy(s["pending"]), quote_fresh=self.runner.quote_is_fresh(e, now),
-                    last_quote=deepcopy(s.get("live_quote")), trades=deepcopy(trades[-100:]),
-                    equity_curve=deepcopy(self.samples[mode]), events=deepcopy(s["events"][-10:])))
+                    position=compact_record(s["position"]),
+                    pending=compact_record(s["pending"]), quote_fresh=self.runner.quote_is_fresh(e, now),
+                    last_quote=deepcopy(s.get("live_quote")), trades=[compact_record(t) for t in trades[-100:]],
+                    equity_curve=deepcopy(self.samples[mode]), events=deepcopy(s["events"][-10:]),
+                    breakdown=breakdown(trades)))
             eligible = self.runner.eligible()
             current = int(now)//300*300-300
             # Only lightweight status, not all 512 market histories.
             return dict(mode="PAPER", live_enabled=False, comparison_id=self.path.stem,
                 experiment=dict(self.meta), now=int(now), wallets=wallets,
+                markets=sorted(set(eligible)|{p["symbol"] for e in self.engines.values() for p in [e.s["position"],e.s["pending"]] if p}),
+                alerts=self.alerts.status() if self.alerts else {"enabled":False,"error":self.alert_error},
                 data_error=(self.storage_error if self.meta["completed_at"] is not None else self.runner.shared_error(now)),
                 scan=dict(eligible=len(eligible), warmed=sum(s in self.runner.histories for s in eligible),
                     current=sum(s in eligible and r.get("time")==current for s,r in self.runner.rows.items()),
-                    quote_checks=self.runner.quote_checks, chart_counts=dict(self.runner.chart_counts)),
+                    quote_checks=self.runner.quote_checks, chart_counts=dict(self.runner.chart_counts),enhanced_signals=self.runner.enhanced_signals),
                 rules=dict(starting_balance=BALANCE, equity_floor=FLOOR,
                     reward_risk=self.meta["reward_risk"],
                     risk_fraction=self.engines["baseline"].r.risk_fraction,
@@ -479,6 +596,8 @@ def main():
     parser.add_argument("--run-id", default="week1", help="Use the SAME ID to resume; a new ID starts two fresh wallets.")
     parser.add_argument("--reward-risk", type=int, choices=(2,3), help="New run only; default 2:1")
     parser.add_argument("--port", type=int, default=8081)
+    parser.add_argument("--enhanced-smc",action="store_true",default=None,help="NEW run only: require liquidity sweep and order block as well.")
+    parser.add_argument("--telegram",action="store_true",help="Enable local private Telegram notifications.")
     args = parser.parse_args()
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}", args.run_id):
         parser.error("Run ID must be 1–48 letters, digits, underscores or hyphens.")
@@ -489,7 +608,9 @@ def main():
         parser.error("Password must have at least 16 characters.")
     path = ROOT/"state"/"comparison"/(args.run_id+".json")
     with scope_lease(path):
-        run = PaperComparison(path, args.reward_risk)
+        run = PaperComparison(path, args.reward_risk, enhanced=args.enhanced_smc)
+        from comparison_alerts import setup_alerts
+        setup_alerts(run, args.telegram or os.getenv("BOT_TELEGRAM","0")=="1")
         server = make_server(run, password, args.port, comparison=True)
         stop = threading.Event()
         def scan_loop():
@@ -499,6 +620,8 @@ def main():
         scanner = threading.Thread(target=scan_loop, daemon=True)
         quotes = threading.Thread(target=run.runner.quote_loop, args=(stop,), daemon=True)
         scanner.start(); quotes.start()
+        alert_thread=threading.Thread(target=run.alerts.loop,args=(stop,),daemon=True) if run.alerts else None
+        if alert_thread:alert_thread.start()
         print(f"Futures Sentinel · PAPER COMPARISON · {args.run_id}", flush=True)
         print(f"Open http://127.0.0.1:{server.server_port} · username owner · no real funds.", flush=True)
         print("Both $100 virtual wallets are separate from regular phone.py accounts. Start via dashboard.", flush=True)
@@ -511,6 +634,7 @@ def main():
             server.server_close()
             scanner.join()
             quotes.join()
+            if alert_thread:alert_thread.join()
             with run.lock:
                 run.pause_entries("Comparison process stopped; explicit resume required.", run.clock())
                 run.save()

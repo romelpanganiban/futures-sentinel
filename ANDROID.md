@@ -253,3 +253,29 @@ explicitly start the paper bot when data is healthy. No new launch environment
 variable, package or paid API is required. See README for heuristic definitions
 and comparison limitations. Real orders remain locked; if MEXC data is
 unavailable, do not bypass the feed or risk checks.
+
+### Run the parallel RSI/EMA versus FVG/SMC comparison on Android
+
+Stop the ordinary paper bot after pausing and resolving its open positions.
+In Termux, in the updated repository:
+
+```bash
+cd ~/futures-sentinel
+git switch main
+git pull --ff-only
+python compare.py --run-id week1
+```
+
+Open http://127.0.0.1:8081 in your phone's local browser. Username `owner`;
+choose the dashboard password in Termux. When the shared data feed is healthy,
+select **Start both accounts**. Each begins with 100 virtual USDT; no deposit
+or key is needed. The dashboard compares separate wins/losses, P&L and
+drawdown, and requests paper exits when the fixed seven-day window ends.
+Reopen the same run with the same command after a phone restart, then manually
+resume eligible accounts; the original deadline is retained. Keep the process
+and internet connection running; a network fault pauses new entries, and
+valid data is necessary to close any open positions. If the MEXC public API is
+not accessible on the phone, use a permitted working connection/device or
+leave the run paused; do not bypass access restrictions or switch to spot.
+The usual `phone.py` accounts at port 8080 are not shared with this separate
+comparison. See README for fixed parameters and research limitations.

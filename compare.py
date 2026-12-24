@@ -1,0 +1,520 @@
+"""One-week, two-wallet MEXC public-data paper comparison.
+
+One scanner, one quote scheduler, two independent single-position paper engines.
+Never loads regular dashboard accounts, private keys, AI review or live APIs.
+"""
+import argparse
+import getpass
+import json
+import math
+import os
+import re
+import threading
+import time
+from copy import deepcopy
+from pathlib import Path
+from urllib.error import HTTPError
+
+from engine import Rules, day_at
+from market import describe_feed_error
+from mexc_smart import Contract, MexcQuote, QUOTE_INTERVAL
+from paper_accounts import atomic_json, scope_lease
+from phone import make_server
+from portfolio import MexcPortfolioEngine, MexcPortfolioRunner
+from smart import MIN_VOLUME, QUOTE_AGE, SmartRunner
+
+ROOT = Path(__file__).resolve().parent
+MODES = ("baseline", "smc")
+NAMES = {"baseline": "RSI / EMA baseline", "smc": "Baseline + FVG / SMC"}
+WEEK = 7 * 86400
+BALANCE = 100.0
+FLOOR = 80.0
+
+
+class ComparisonRunner(MexcPortfolioRunner):
+    """Reuse the production closed-candle scanner exactly once per scan.
+
+    Its normal analysis is A (baseline), with shadow chart results. At the
+    admission stage we evaluate both wallets on those *same* rows. The normal
+    single-wallet dispatch is deliberately disabled in this subclass.
+    """
+    def __init__(self, run, market=None, clock=time.time):
+        self.run = run
+        super().__init__(run.lock, lambda: run.engines["baseline"], run.save,
+                         review=None, min_volume=MIN_VOLUME, market=market,
+                         clock=clock, auto_recover=False)
+
+    def _pause(self, e, reason, now):
+        # Every scan/connection fault from the inherited runner is shared.
+        self.cancel_recovery()
+        self.run.pause_entries(reason, now)
+
+    def _candidate(self, e, now):
+        # Invoked by SmartRunner.scan with the common state lock held.
+        self.run.enforce_end(now)
+        if not (self.connected and self.scan_ready(now)
+                and self.last_depth_success is not None
+                and 0 <= now-self.last_depth_success <= QUOTE_AGE
+                and self.run.entries_open(now)):
+            return None
+        for mode, wallet in self.run.engines.items():
+            if not wallet.allowed(now):
+                continue
+            candidates = []
+            for row in self.rows.values():
+                if not row.get("fresh") or row.get("time", 0)+300 <= self.run.resume_at:
+                    continue
+                chart = row.get("analysis", {}).get("timeframes", {}).get("chart_research")
+                if not chart:
+                    continue
+                f = row["analysis"]["indicators"]
+                side = chart["baseline_signal" if mode == "baseline" else "experimental_signal"]
+                if side not in ("LONG", "SHORT"):
+                    continue
+                # Both see the same baseline feature vector, then B adds gates.
+                candidate = {**row, "analysis": {**row["analysis"], "indicators": {**f, "side": side}}}
+                if SmartRunner._valid_candidate(self, wallet, candidate, now):
+                    candidates.append(candidate)
+            last = wallet.s["trades"][-1].get("symbol") if wallet.s["trades"] else None
+            chosen = min(candidates, key=lambda r: (r["symbol"] == last,
+                         -r["analysis"]["indicators"]["volume_ratio"], r["symbol"]), default=None)
+            if chosen:
+                symbol = chosen["symbol"]
+                wallet.queue(symbol, chosen["analysis"]["indicators"], chosen["time"],
+                             self.histories[symbol], now)
+        # Parent scan persists both accounts after this hook. Returning None
+        # prevents the parent from dispatching A a second time.
+        return None
+
+    def shared_error(self, now):
+        if self.run.storage_error:
+            return self.run.storage_error
+        if (not self.connected or self.last_depth_success is None
+                or not 0 <= now-self.last_depth_success <= QUOTE_AGE):
+            return self.ws_error or "Waiting for a recent MEXC order-book snapshot."
+        if not self.scan_ready(now):
+            return self.scan_error or "Waiting for a healthy completed-candle scan."
+        return None
+
+    def quote_is_fresh(self, wallet, now):
+        p = wallet.s["position"]
+        if not p:
+            return True
+        q = wallet.s.get("live_quote")
+        return bool(self.connected and q and q["symbol"] == p["symbol"]
+                    and self.last_quote_ms.get(p["symbol"]) == q["time_ms"]
+                    and -2 <= now-q["time_ms"]/1000 <= QUOTE_AGE)
+
+    def _check_all_stale(self, now):
+        # A stale held market is a shared data fault, not a simulated exit.
+        for wallet in self.run.engines.values():
+            pending, p = wallet.s["pending"], wallet.s["position"]
+            if pending and now-pending["queued_at"] > QUOTE_AGE:
+                self._pause(wallet, "Comparison candidate quote expired; both entries paused.", now)
+                return
+            if p and not self.quote_is_fresh(wallet, now):
+                q = wallet.s.get("live_quote")
+                # This also covers a position restored after a restart.
+                if now-(q["time_ms"]/1000 if q else p["opened"]) > QUOTE_AGE:
+                    self._pause(wallet, "Comparison held quote stale; both entries paused.", now)
+                    return
+
+    def _poll_once(self):
+        """One shared bid/ask snapshot per iteration, delivered to BOTH
+        independent wallets if they hold/queued that symbol. Never sum the
+        simulated sizes or charge the same wallet twice.
+        """
+        with self.lock:
+            now = self.clock()
+            self.run.enforce_end(now)
+            if self.run.meta["completed_at"] is not None:
+                return 5
+            if now < self.depth_backoff_until:
+                return max(QUOTE_INTERVAL, self.depth_backoff_until-now)
+            self._check_all_stale(now)
+            active = {}
+            saved = {}
+            for wallet in self.run.engines.values():
+                p, pending = wallet.s["position"], wallet.s["pending"]
+                current = p or pending
+                if current:
+                    sym = current["symbol"]
+                    active[sym] = True
+                    if p:
+                        spec = Contract(**p["contract"])
+                        if sym in saved and spec != saved[sym]:
+                            self._connection(False, "Comparison contract snapshots disagree; entries paused.")
+                            return QUOTE_INTERVAL
+                        saved[sym] = spec
+            if active:
+                symbol = min(active, key=lambda x: (self.attempted_quotes.get(x, -1),
+                                                     x not in saved, x))
+            else:
+                # When both are flat, keep checking one eligible public market
+                # so Start is not possible until quotes really work.
+                symbol = next(iter(self.eligible()), None)
+            if not symbol:
+                return QUOTE_INTERVAL
+            spec = self.contracts.get(symbol)
+            if symbol in saved:
+                if spec is not None and spec != saved[symbol]:
+                    self._connection(False, "MEXC contract metadata changed; paper positions require review.")
+                    return QUOTE_INTERVAL
+                spec = saved[symbol]
+            if spec is None:
+                self._connection(False, "MEXC contract metadata unavailable; both entries paused.")
+                return QUOTE_INTERVAL
+            self.attempted_quotes = {k: v for k, v in self.attempted_quotes.items() if k in active}
+            self.attempted_quotes[symbol] = now
+            self.quote_checks += 1
+            start = now
+        try:
+            q = self.market.quote(symbol, spec)
+            if (not isinstance(q, MexcQuote) or q.symbol != symbol or q.spec != spec
+                    or not q.fresh(self.clock())):
+                raise ValueError("Invalid comparison depth snapshot.")
+        except Exception as exc:
+            with self.lock:
+                if isinstance(exc, HTTPError) and exc.code in (401,403,429,451):
+                    self.depth_backoff_until = self.clock()+60
+                self._connection(False, describe_feed_error(exc)+" Both paper entries paused.")
+                return max(QUOTE_INTERVAL, self.depth_backoff_until-self.clock())
+        with self.lock:
+            now = self.clock()
+            self.run.enforce_end(now)
+            self.last_depth_success = now
+            self.last_depth_latency = max(0, now-start)
+            self._connection(True)
+            if q.time_ms > self.last_quote_ms.get(symbol, 0):
+                self.last_quote_ms[symbol] = q.time_ms
+                changed = False
+                ready = (self.run.entries_open(now) and self.scan_ready(now)
+                         and not self.run.storage_error)
+                for wallet in self.run.engines.values():
+                    p, pending = wallet.s["position"], wallet.s["pending"]
+                    current = p or pending
+                    if not current or current["symbol"] != symbol:
+                        continue
+                    if p:
+                        self.exit_checks += 1
+                    if wallet.on_quote(q, now, ready):
+                        changed = True
+                sampled = self.run.sample_equities(now)
+                if changed or sampled:
+                    self.run.save()
+            self._check_all_stale(now)
+            self.run.complete_if_flat(now)
+        return QUOTE_INTERVAL
+
+
+class PaperComparison:
+    """Fixed experiment configuration and atomic persistence of both wallets."""
+    def __init__(self, path, reward_risk=None, market=None, clock=time.time):
+        self.path = Path(path)
+        self.lock = threading.RLock()
+        self.clock = clock
+        self.storage_error = None
+        self.scan_error = None
+        self.resume_at = math.inf
+        self.engines = {}
+        self.samples = {mode: [] for mode in MODES}
+        if self.path.exists():
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+            if data.get("schema") != 1 or set(data.get("wallets", {})) != set(MODES):
+                raise ValueError("Invalid comparison state; no wallet was reset.")
+            self.meta = data["experiment"]
+            self.samples = data.get("equity_samples",self.samples)
+            if not isinstance(self.samples,dict) or set(self.samples)!=set(MODES):
+                raise ValueError("Invalid comparison equity samples; no reset.")
+            for samples in self.samples.values():
+                if (not isinstance(samples,list) or len(samples)>680 or
+                    any(not isinstance(p,dict) or set(p)!={"time","value"} or type(p["time"]) is not int
+                        or p["time"]<=0 or type(p["value"]) not in (int,float) or not math.isfinite(p["value"])
+                        for p in samples) or
+                    any(b["time"]<=a["time"] for a,b in zip(samples,samples[1:]))):
+                    raise ValueError("Invalid comparison equity history; no reset.")
+            rr = self.meta["reward_risk"]
+            if rr not in (2,3) or (reward_risk is not None and rr != reward_risk):
+                raise ValueError("Existing comparison has fixed reward:risk; choose a new run ID.")
+            start, end, stopped, completed = (self.meta[k] for k in ("started_at","ends_at","stopped_at","completed_at"))
+            if ((start is None) != (end is None) or
+                    (start is not None and (type(start) is not int or end != start+WEEK)) or
+                    (stopped is not None and (start is None or type(stopped) is not int or not start <= stopped <= end)) or
+                    (completed is not None and (stopped is None or type(completed) is not int or completed < stopped))):
+                raise ValueError("Invalid experiment timestamps; no wallet was reset.")
+            for mode in MODES:
+                state = data["wallets"][mode]
+                if (state.get("chart_mode") != mode or state.get("portfolio_limit") != 1
+                        or state["paper_risk"].get("reward_risk") != rr
+                        or state["paper_risk"].get("equity_floor") != FLOOR):
+                    raise ValueError("Comparison strategies or fixed risk settings mismatch; no reset.")
+                e = MexcPortfolioEngine(Rules(starting_balance=BALANCE, reward_risk=rr,
+                                              equity_floor=FLOOR), state)
+                if completed is not None and (e.s["position"] or e.s["pending"]):
+                    raise ValueError("Completed comparison has unresolved position; no reset.")
+                e.pause(True)
+                self.engines[mode] = e
+        else:
+            rr = 2 if reward_risk is None else reward_risk
+            if type(rr) is not int or rr not in (2,3):
+                raise ValueError("Reward:risk must be 2 or 3.")
+            self.meta = dict(reward_risk=rr, started_at=None, ends_at=None,
+                             stopped_at=None, completed_at=None, stop_reason=None)
+            for mode in MODES:
+                e = MexcPortfolioEngine(Rules(starting_balance=BALANCE, reward_risk=rr,
+                                              equity_floor=FLOOR))
+                e.configure_risk(rr, FLOOR, chart_mode=mode, max_positions=1)
+                self.engines[mode] = e
+        self.runner = ComparisonRunner(self, market=market, clock=clock)
+        self.enforce_end(self.clock())
+        self.save()
+
+    def save(self):
+        # No two-file partial commits: both wallet states and the deadline
+        # share one atomic JSON replacement. A write failure freezes entries.
+        try:
+            atomic_json(self.path, {"schema": 1, "experiment": self.meta,
+                                   "equity_samples": self.samples,
+                                   "wallets": {k: e.s for k, e in self.engines.items()}})
+        except OSError:
+            self.storage_error = "Could not save comparison state; both entries paused. Check storage and restart."
+            for e in self.engines.values():
+                if not e.s["paused"] or e.s["pending"]:
+                    e.pause(True)
+            raise
+
+    def pause_entries(self, reason, now):
+        changed = False
+        for e in self.engines.values():
+            if not e.s["paused"] or e.s["pending"]:
+                e.pause(True)
+                e.event(reason, int(now))
+                changed = True
+        if changed:
+            self.resume_at = math.inf
+            self.save()
+
+    def entries_open(self, now):
+        return (self.meta["started_at"] is not None and self.meta["stopped_at"] is None
+                and self.meta["started_at"] <= now < self.meta["ends_at"]
+                and not self.storage_error)
+
+    def finish(self, now, reason):
+        if self.meta["stopped_at"] is not None:
+            return
+        if self.meta["started_at"] is None:
+            raise ValueError("Start the comparison first.")
+        self.meta["stopped_at"] = min(int(now), self.meta["ends_at"])
+        self.meta["stop_reason"] = reason
+        self.resume_at = math.inf
+        for e in self.engines.values():
+            e.pause(True)
+            p = e.s["position"]
+            if p and not p.get("exit_requested"):
+                p["exit_requested"] = "Comparison window ended"
+                e.event("Comparison ending; waiting for valid executable paper exit quote.", int(now))
+        self.complete_if_flat(now)
+        self.save()
+
+    def complete_if_flat(self, now):
+        if (self.meta["stopped_at"] is not None and self.meta["completed_at"] is None
+                and all(not (e.s["position"] or e.s["pending"]) for e in self.engines.values())):
+            self.meta["completed_at"] = int(now)
+            self.record_equities(now)
+            self.sample_equities(now,force=True)
+            self.save()
+
+    def enforce_end(self, now):
+        if (self.meta["ends_at"] is not None and self.meta["stopped_at"] is None
+                and now >= self.meta["ends_at"]):
+            self.finish(now, "Seven-day comparison window ended")
+
+    def sample_equities(self, now, force=False):
+        """Persist at most one fresh mark per 15m bucket, plus final equity.
+        This retains a week's curve independently of engine tick-history limits.
+        Never synthesize a mark for an open position during an outage.
+        """
+        if self.meta["started_at"] is None or (self.meta["stopped_at"] is not None and not force):
+            return False
+        changed = False
+        for mode, e in self.engines.items():
+            if not self.runner.quote_is_fresh(e,now):
+                continue
+            samples = self.samples[mode]
+            stamp = int(now)
+            if samples and stamp == samples[-1]["time"] and force:
+                samples[-1]["value"] = e.equity()
+                changed = True
+                continue
+            if samples and (stamp <= samples[-1]["time"] or
+                            (not force and stamp//900 == samples[-1]["time"]//900)):
+                continue
+            samples.append({"time":stamp,"value":e.equity()})
+            if len(samples)>680:
+                del samples[0]
+            changed = True
+        return changed
+
+    def record_equities(self, now):
+        for e in self.engines.values():
+            e._record_equity(now)
+
+    def tick(self):
+        try:
+            with self.lock:
+                self.enforce_end(self.clock())
+                if self.meta["stopped_at"] is not None:
+                    return
+            self.runner.scan()
+        except Exception as exc:
+            with self.lock:
+                self.scan_error = describe_feed_error(exc)+" Comparison candle scan stopped."
+                self.runner.scan_error = self.scan_error
+                try:self.pause_entries(self.scan_error, self.clock())
+                except OSError:pass
+
+    def control_result(self, action, expected=None):
+        def refuse(code, message):
+            return code, {"ok": False, "mode": "PAPER", "error": message}
+        with self.lock:
+            now = self.clock()
+            if action == "live":
+                return refuse(403, "Live orders are locked.")
+            if expected is not None and expected != self.path.stem:
+                return refuse(409, "Comparison identity changed. Refresh first.")
+            try:
+                self.enforce_end(now)
+                if self.storage_error:
+                    return refuse(503, self.storage_error)
+                if action == "pause":
+                    self.pause_entries("Comparison manually paused; paper stops stay active.", now)
+                elif action == "finish":
+                    self.finish(now, "Comparison ended early by owner")
+                elif action == "resume":
+                    if self.meta["stopped_at"] is not None:
+                        return refuse(409, "This comparison has ended. Use a new run ID for another test.")
+                    error = self.runner.shared_error(now)
+                    if error:
+                        return refuse(409, error)
+                    eligible = []
+                    for mode, e in self.engines.items():
+                        e.roll_day(now)
+                        if (not e.resume_blocker()
+                                and e.s["day_pnl"] > -e.s["day_start"]*e.r.daily_loss_fraction
+                                and self.runner.quote_is_fresh(e, now)):
+                            eligible.append(mode)
+                    if not eligible:
+                        return refuse(409, "Neither wallet can resume within paper risk and data gates.")
+                    if self.meta["started_at"] is None:
+                        if len(eligible) != 2:
+                            return refuse(409, "Both new wallets must be ready before starting the comparison.")
+                        self.meta.update(started_at=int(now), ends_at=int(now)+WEEK)
+                        self.record_equities(now)
+                        self.sample_equities(now,force=True)
+                    # Never reset the seven-day window or a halted account on resume.
+                    self.resume_at = now
+                    for mode in eligible:
+                        e = self.engines[mode]
+                        if e.s["paused"]:
+                            e.pause(False)
+                    for row in self.runner.rows.values():
+                        row["fresh"] = False
+                    self.save()
+                else:
+                    return refuse(404, "Unknown comparison control.")
+            except ValueError as exc:
+                return refuse(409, str(exc))
+            except OSError:
+                return refuse(503, self.storage_error or "Could not save comparison state.")
+            return 200, {"ok": True, "mode": "PAPER"}
+
+    def status(self):
+        with self.lock:
+            now = self.clock()
+            try:self.enforce_end(now)
+            except OSError:pass
+            wallets = []
+            for mode, e in self.engines.items():
+                s, trades = e.s, e.s["trades"]
+                wins = sum(t["pnl"] > 0 for t in trades)
+                losses = sum(t["pnl"] < 0 for t in trades)
+                gross_wins = sum(t["pnl"] for t in trades if t["pnl"] > 0)
+                gross_losses = -sum(t["pnl"] for t in trades if t["pnl"] < 0)
+                realized = sum(t["pnl"] for t in trades)
+                wallets.append(dict(id=mode, name=NAMES[mode], starting_balance=BALANCE,
+                    equity=e.equity(), realized_pnl=realized, net_pnl=e.equity()-BALANCE,
+                    balance=s["balance"], trade_count=len(trades), wins=wins, losses=losses,
+                    breakeven=len(trades)-wins-losses, win_rate=100*wins/len(trades) if trades else None,
+                    max_drawdown=100*s["max_drawdown"], avg_trade=realized/len(trades) if trades else None,
+                    profit_factor=gross_wins/gross_losses if gross_losses else None,
+                    fees=sum(t["fees"] for t in trades)+(s["position"]["entry_fee"] if s["position"] else 0),
+                    paused=s["paused"], halted=s["account_halted"],
+                    resume_blocker=e.resume_blocker(),
+                    daily_blocked=(s["day"]==day_at(now) and s["day_pnl"]<=-s["day_start"]*e.r.daily_loss_fraction),
+                    position=deepcopy(s["position"]),
+                    pending=deepcopy(s["pending"]), quote_fresh=self.runner.quote_is_fresh(e, now),
+                    last_quote=deepcopy(s.get("live_quote")), trades=deepcopy(trades[-100:]),
+                    equity_curve=deepcopy(self.samples[mode]), events=deepcopy(s["events"][-10:])))
+            eligible = self.runner.eligible()
+            current = int(now)//300*300-300
+            # Only lightweight status, not all 512 market histories.
+            return dict(mode="PAPER", live_enabled=False, comparison_id=self.path.stem,
+                experiment=dict(self.meta), now=int(now), wallets=wallets,
+                data_error=(self.storage_error if self.meta["completed_at"] is not None else self.runner.shared_error(now)),
+                scan=dict(eligible=len(eligible), warmed=sum(s in self.runner.histories for s in eligible),
+                    current=sum(s in eligible and r.get("time")==current for s,r in self.runner.rows.items()),
+                    quote_checks=self.runner.quote_checks, chart_counts=dict(self.runner.chart_counts)),
+                rules=dict(starting_balance=BALANCE, equity_floor=FLOOR,
+                    reward_risk=self.meta["reward_risk"],
+                    risk_fraction=self.engines["baseline"].r.risk_fraction,
+                    daily_loss_fraction=self.engines["baseline"].r.daily_loss_fraction,
+                    leverage=self.engines["baseline"].r.leverage,
+                    margin_fraction=self.engines["baseline"].r.margin_fraction,
+                    fee=self.engines["baseline"].r.fee, slippage=self.engines["baseline"].r.slippage,
+                    max_positions=1, funding_in_pnl=False))
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Futures Sentinel · one-week shared-feed PAPER comparison")
+    parser.add_argument("--run-id", default="week1", help="Use the SAME ID to resume; a new ID starts two fresh wallets.")
+    parser.add_argument("--reward-risk", type=int, choices=(2,3), help="New run only; default 2:1")
+    parser.add_argument("--port", type=int, default=8081)
+    args = parser.parse_args()
+    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}", args.run_id):
+        parser.error("Run ID must be 1–48 letters, digits, underscores or hyphens.")
+    if not 1 <= args.port <= 65535:
+        parser.error("Invalid local port.")
+    password = os.getenv("DASHBOARD_PASSWORD") or getpass.getpass("Choose dashboard password (16+ characters): ")
+    if len(password) < 16:
+        parser.error("Password must have at least 16 characters.")
+    path = ROOT/"state"/"comparison"/(args.run_id+".json")
+    with scope_lease(path):
+        run = PaperComparison(path, args.reward_risk)
+        server = make_server(run, password, args.port, comparison=True)
+        stop = threading.Event()
+        def scan_loop():
+            while not stop.is_set():
+                run.tick()
+                stop.wait(run.runner.scan_interval)
+        scanner = threading.Thread(target=scan_loop, daemon=True)
+        quotes = threading.Thread(target=run.runner.quote_loop, args=(stop,), daemon=True)
+        scanner.start(); quotes.start()
+        print(f"Futures Sentinel · PAPER COMPARISON · {args.run_id}", flush=True)
+        print(f"Open http://127.0.0.1:{server.server_port} · username owner · no real funds.", flush=True)
+        print("Both $100 virtual wallets are separate from regular phone.py accounts. Start via dashboard.", flush=True)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            print("\nStopping comparison. Restart with the same run ID to resume.")
+        finally:
+            stop.set()
+            server.server_close()
+            scanner.join()
+            quotes.join()
+            with run.lock:
+                run.pause_entries("Comparison process stopped; explicit resume required.", run.clock())
+                run.save()
+
+
+if __name__ == "__main__":
+    main()

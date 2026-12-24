@@ -190,30 +190,45 @@ class PhoneBot:
             if self.reference:data["perpetual_reference"]=self.reference.status(self.engine.s["watchlist"] if self.scanner else [self.symbol])
             data["price_unit"]="USD" if self.feed=="hyperliquid" else "USDT"
             data["paper_alerts"]=self.alerts.status() if self.alerts else {"enabled":False}
+            data["resume_blocker"]=self.engine.resume_blocker() or data["error"]
             return data
 
     def control(self, action, expected=None):
+        # Preserve the original internal/test integer-code interface.
+        return self.control_result(action,expected)[0]
+
+    def control_result(self, action, expected=None):
+        def refused(code,reason):
+            return code,{"ok":False,"mode":"PAPER","error":reason}
+
         with self.lock:
-            if expected is not None and expected!=self.accounts.active_id:return 409
+            if expected is not None and expected!=self.accounts.active_id:
+                return refused(409,"Active paper account changed. Refresh and try again.")
             if action == "live":
-                return 403
+                return refused(403,"Live orders are locked.")
             if action == "step":
                 if self.feed != "demo":
-                    return 400
+                    return refused(400,"Accelerated steps are demo only.")
                 self.tick(30)
             elif action == "pause":
                 if isinstance(self.runner,MexcSmartRunner):self.runner.cancel_recovery()
                 self.engine.pause(True)
             elif action == "resume":
-                if (self.runner.error() if self.runner else self.error) or self.engine.s["account_halted"]:
-                    return 409
+                blocker=self.engine.resume_blocker() or (self.runner.error() if self.runner else self.error)
+                if blocker:return refused(409,blocker)
                 try:self.engine.pause(False)
-                except ValueError:return 409
+                except ValueError as exc:return refused(409,str(exc))
                 if isinstance(self.runner,MexcSmartRunner):self.runner.cancel_recovery()
             else:
-                return 404
-            self.save()
-            return 200
+                return refused(404,"Unknown bot control.")
+            try:self.save()
+            except OSError:
+                # Do not silently leave new entries running if saving the
+                # control change failed. No state file is deleted or reset.
+                self.engine.pause(True)
+                if isinstance(self.runner,MexcSmartRunner):self.runner.cancel_recovery()
+                return refused(503,"Could not save the paper control change. Entries paused; check state folder permissions and disk space.")
+            return 200,{"ok":True,"mode":"PAPER"}
 
 
 def make_server(bot, password, port=8080):
@@ -358,8 +373,8 @@ def make_server(bot, password, port=8080):
             if not self.path.startswith("/api/control/"):
                 self.respond(404, {"error": "Not found"})
                 return
-            code = bot.control(self.path.removeprefix("/api/control/"), self.headers.get("X-Paper-Account"))
-            self.respond(code, {"ok": code == 200, "mode": "PAPER"})
+            code, result = bot.control_result(self.path.removeprefix("/api/control/"), self.headers.get("X-Paper-Account"))
+            self.respond(code, result)
 
     # Never expose phone mode on a LAN or public network.
     return ThreadingHTTPServer(("127.0.0.1", port), Handler)

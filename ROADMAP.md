@@ -244,3 +244,13 @@ exits only; they do not guarantee losses stay within a budget.
 - [x] Fixture tests for single/multi positions, stale references, insufficient
   liquidity, saved requests, local HTTP authorization and UI controls.
 - [ ] Owner device smoke test; real-money order management remains locked.
+
+### Control diagnostics
+
+- [x] Share the resume guard reason between status and local control actions;
+  show HTTP status and exact safe refusal in the dashboard, including
+  transient errors after a refresh.
+- [x] Pause new paper entries if saving a control change fails; preserve
+  existing state and do not expose raw filesystem exceptions.
+- [x] Fixture coverage for refusal causes, HTTP responses and UI feedback;
+  no change to strategy or paper/live execution permissions.

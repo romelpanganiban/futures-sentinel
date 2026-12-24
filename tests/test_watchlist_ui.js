@@ -153,4 +153,23 @@ vm.runInContext('accountRequest=async (path,body,messageId)=>captureRequest(path
   assert.equal(nodes['save-risk'].disabled,false);
   assert.match(nodes['close-message'].textContent,/All paper positions closed/);
   console.log('Manual close UI passed: confirmation, stale-safe references, pending latch, and settings unlock when flat.');
+  // Start failures must survive the refresh that follows the action, even
+  // when the transient feed error has already disappeared.
+  ctx.document.querySelectorAll=()=>[];
+  vm.runInContext('refresh=async()=>{};last=fixture',ctx);
+  ctx.fetch=async()=>({status:409,ok:false,json:async()=>({error:'Combined paper daily loss cutoff; entries paused.'})});
+  await vm.runInContext("act('resume')",ctx);
+  assert.match(nodes['control-message'].textContent,/Start refused \(HTTP 409\).*daily loss cutoff/);
+  ctx.fetch=async()=>({status:403,ok:false,json:async()=>({detail:'Cross-origin request refused'})});
+  await vm.runInContext("act('resume')",ctx);
+  assert.match(nodes['control-message'].textContent,/HTTP 403.*Cross-origin/);
+  ctx.fetch=async()=>{throw Error('private diagnostic');};
+  await vm.runInContext("act('resume')",ctx);
+  assert.match(nodes['control-message'].textContent,/Cannot reach the local bot/);
+  assert.doesNotMatch(nodes['control-message'].textContent,/private diagnostic/);
+  ctx.fetch=async()=>({status:200,ok:true});
+  await vm.runInContext("act('resume')",ctx);
+  assert.equal(nodes['control-message'].textContent,'');
+  console.log('Control feedback UI passed: exact server refusal, transport failure, and success reset.');
+
 })().catch(e=>{console.error(e);process.exitCode=1;});

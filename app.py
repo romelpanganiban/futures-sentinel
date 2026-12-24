@@ -183,6 +183,7 @@ def status():
         if reference:data["perpetual_reference"]=reference.status(engine.s["watchlist"] if SCANNER else [SYMBOL])
         data["price_unit"]="USD" if MODE=="hyperliquid" else "USDT"
         data["paper_alerts"]=alerts.status() if alerts else {"enabled":False}
+        data["resume_blocker"]=engine.resume_blocker() or data["error"]
         return JSONResponse(data)
 
 @app.post("/api/paper/accounts",dependencies=[Depends(require),Depends(action_guard)])
@@ -263,13 +264,18 @@ def control(action:str,request:Request):
                 if isinstance(runner,MexcSmartRunner):runner.cancel_recovery()
                 engine.pause(True)
             elif action=="resume":
-                if (runner.error() if runner else error) or engine.s["account_halted"]:raise HTTPException(409,"Resolve feed failure or account protection before resuming")
+                blocker=engine.resume_blocker() or (runner.error() if runner else error)
+                if blocker:raise HTTPException(409,blocker)
                 try:engine.pause(False)
                 except ValueError as exc:raise HTTPException(409,str(exc))
                 if isinstance(runner,MexcSmartRunner):runner.cancel_recovery()
             elif action=="live":raise HTTPException(403,"Live execution unavailable in this release")
             else:raise HTTPException(404,"Unknown action")
-            save()
+            try:save()
+            except OSError:
+                engine.pause(True)
+                if isinstance(runner,MexcSmartRunner):runner.cancel_recovery()
+                raise HTTPException(503,"Could not save the paper control change. Entries paused; check state folder permissions and disk space.")
     return {"ok":True,"mode":"PAPER"}
 
 if __name__=="__main__":

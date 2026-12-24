@@ -122,10 +122,10 @@ class MexcPortfolioEngine(MexcSmartEngine):
     def open_positions(self):
         return list(self.positions.values()) if self.multi else ([self.s["position"]] if self.s["position"] else [])
 
-    def pause(self, paused=True):
-        if not paused and any(p.get("exit_requested") for p in self.open_positions()):
-            raise ValueError("Wait for requested paper exits before starting.")
-        super().pause(paused)
+    def resume_blocker(self):
+        if any(p.get("exit_requested") for p in self.open_positions()):
+            return "Wait for requested paper exits before starting."
+        return super().resume_blocker()
 
     def request_close(self, targets, all_positions, now):
         """Latch a paper-only exit request; the quote worker, not the HTTP

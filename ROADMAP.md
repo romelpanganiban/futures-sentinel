@@ -254,3 +254,15 @@ exits only; they do not guarantee losses stay within a budget.
   existing state and do not expose raw filesystem exceptions.
 - [x] Fixture coverage for refusal causes, HTTP responses and UI feedback;
   no change to strategy or paper/live execution permissions.
+
+### Experimental SMC chart research (paper only)
+- [x] Add optional baseline/shadow versus experimental 12-check mode for MEXC
+  smart paper wallets; no change to baseline trade requirements.
+- [x] Closed 15m swing structure (BOS / CHoCH), active fair value gaps and
+  opposing-level target-room checks; display inputs and per-side results.
+- [x] Persist account strategy, mark simulated entries/exits, compare fresh
+  technical signal counts and show historical per-mode net paper P&L/win rate.
+- [ ] Gather matched-window paper samples and implement controlled parallel
+  A/B backtesting with realistic funding/liquidation, costs and out-of-sample
+  validation; review correlation/exposure before considering further changes.
+  No profitability claim or live-execution permission change.

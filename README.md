@@ -664,3 +664,79 @@ are still not modeled; quote fills/fees/slippage remain estimates.
 
 Live execution stays locked. These are fixed, testable price-action heuristics,
 not proof of institutional order flow or any guarantee of profitability.
+
+## Seven-day two-wallet strategy comparison (paper only)
+
+Run both previously introduced strategies **simultaneously**, with separate
+virtual wallets and a shared MEXC public perpetual scanner. Do not fund either
+account or provide API keys. Pause/resolve positions in the ordinary dashboard
+and stop the ordinary bot first to avoid duplicate exchange requests; then run:
+
+```powershell
+cd ~/futures-sentinel
+python compare.py --run-id week1
+```
+
+Open **http://127.0.0.1:8081** on the same device, username `owner`, with the
+16+ character password chosen in the terminal. This is a separate dashboard
+from `phone.py` on port 8080. No additional Python packages are required.
+When the shared public feed is healthy, click **Start both accounts** to start
+the seven-day wall-clock experiment. On restart use the SAME run ID, enter the
+dashboard password, and explicitly resume eligible accounts; pausing or
+shutting down does not extend the deadline. Use a new run ID (e.g. `week2`)
+for a fresh test; the earlier state is preserved.
+
+| Wallet | Strategy | Initial virtual USDT |
+| --- | --- | --- |
+| A | Original RSI/EMA/ATR/volume multi-timeframe conditions (9 checks) | 100 |
+| B | Same baseline conditions plus FVG, BOS/CHoCH structure and room to target (12 checks) | 100 |
+
+This tests the **incremental effect of the three chart checks**, not RSI-only
+versus FVG-only strategies. Both use one position per wallet, 2x leverage,
+1% planned risk per trade including modeled fees/slippage, 3% daily loss
+budget, a 35% margin cap, an $80 equity floor and the same 2:1 reward:risk.
+For a *new* run, optionally supply `--reward-risk 3`; both wallets use 3:1
+for the entire test. No changing settings mid-experiment. These are paper
+research parameters, not guaranteed exits or loss limits.
+
+A single rotating closed-candle scanner supplies the same historical bars
+and technical opportunities to both wallets. Each wallet independently chooses
+an eligible fresh candidate, sizes it using its own funds and risk limits, and
+manages it using existing quote-based paper execution. If both need the same
+symbol, the quote worker obtains one snapshot and delivers it to both. Different
+symbols get rotating order-book snapshots, not simultaneous exchange fills.
+Displayed liquidity is modeled independently for counterfactual accounts.
+One wallet's occupied position or equity floor cannot spend or halt the other
+wallet; shared data faults pause new entries in both, with explicit resume
+after healthy data. AI review and Telegram alerts are not used in comparison
+mode; no additional AI costs or exchange order permissions.
+
+The separate dashboard shows, for each strategy: estimated equity, net and
+realized P&L, number of closed trades, wins/losses/breakeven, closed-trade
+win rate (undefined before a close), drawdown, modeled fees, average closed
+P&L, profit factor when defined, live quote freshness, current simulated
+position, recent trade journal and account events. The persisted equity
+chart samples at 15-minute intervals while data is healthy. Every closed trade
+remains in the state file; the dashboard shows the latest 20. A/B signal
+counts are session-only and exclude warm-up/catch-up observations. Time out
+of service or paused is still part of the fixed week.
+
+After seven days, entries stop, pending candidates are cancelled, and all
+open positions request simulated closure on the next valid executable quote
+with sufficient displayed liquidity. If data is inaccessible or the process
+was stopped, exits and completion can be delayed; the scheduled end, entry
+stop and actual final closure times are shown separately. **Finish early**
+permanently closes the run to new entries in the same way. A completed run
+does not fetch further market data. Use the same run ID to view its saved results.
+
+State is stored atomically in `state/comparison/<run-id>.json` under a process
+lease, completely separate from normal paper accounts. Keep the folder when
+updating; never delete it to resolve a lock. A write failure pauses entries.
+PC and Android runs have separate local files; do not run the same experiment
+on multiple devices and assume they share positions.
+
+A week is an initial forward-paper sample, not statistical evidence of
+profitability. Compare matched exposure time, trade count, net results,
+drawdown and costs, not just win rate. Both still exclude funding, liquidation,
+market impact beyond modeled displayed size, and actual venue execution.
+Live orders remain locked.

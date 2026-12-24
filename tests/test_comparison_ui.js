@@ -1,0 +1,61 @@
+// Dependency-free dashboard event and rendering harness.
+const fs=require('node:fs'), vm=require('node:vm'), assert=require('node:assert/strict');
+const html=fs.readFileSync(require('node:path').join(__dirname,'../static/compare.html'),'utf8');
+class Node{
+  constructor(tag){this.tagName=tag;this.children=[];this.style={};this.handlers={};this.textContent='';this.disabled=false;}
+  append(...items){this.children.push(...items);}
+  replaceChildren(...items){this.children=[...items];this.textContent='';}
+  addEventListener(event,cb){this.handlers[event]=cb;}
+  setAttribute(name,value){this[name]=value;}
+  querySelectorAll(tag){return this.children.flatMap(c=>[...(c.tagName===tag?[c]:[]),...c.querySelectorAll(tag)]);}
+  getBoundingClientRect(){return {width:0,height:0};}
+}
+const nodes={};for(const m of html.matchAll(/<([\w-]+)[^>]*\bid="([^"]+)"/g))nodes[m[2]]=new Node(m[1]);
+const doc={getElementById:id=>{assert.ok(nodes[id],id);return nodes[id];},createElement:tag=>new Node(tag)};
+const calls=[];
+const base={starting_balance:100,trade_count:1,wins:0,losses:1,breakeven:0,win_rate:0,
+  equity:99,net_pnl:-1,realized_pnl:-1,fees:.1,avg_trade:-1,max_drawdown:1,profit_factor:0,
+  paused:false,halted:false,position:null,pending:null,quote_fresh:true,resume_blocker:null,events:[],trades:[],equity_curve:[]};
+const state={comparison_id:'week1',experiment:{started_at:1000,ends_at:605800,stopped_at:null,completed_at:null},now:1000,data_error:null,
+  wallets:[{...base,id:'baseline',name:'RSI / EMA baseline'},
+    {...base,id:'smc',name:'Baseline + FVG / SMC',equity:102,net_pnl:2,realized_pnl:2,wins:1,losses:0,win_rate:100}],
+  scan:{eligible:10,warmed:5,current:4,quote_checks:6,chart_counts:{baseline_long:4,smc_long:1}},
+  rules:{starting_balance:100,equity_floor:80,reward_risk:2,leverage:2,risk_fraction:.01,daily_loss_fraction:.03,margin_fraction:.35,fee:.0008,max_positions:1}};
+const ctx=vm.createContext({document:doc,window:{addEventListener(){}},setInterval(){},console,fixture:state,Date,Math,location:{href:''},confirm:()=>true,
+  fetch:async(url,options)=>{if(url==='/api/status')return {ok:true,json:async()=>state};calls.push([url,options]);return {ok:true};}});
+const script=html.split('<script>')[1].split('</script>')[0].replace('refresh();setInterval','setInterval');
+vm.runInContext(script,ctx);
+function allText(n){return [n.textContent,...n.children.map(allText)].join(' ');}
+(async()=>{
+  vm.runInContext('render(fixture)',ctx);
+  assert.equal(nodes.wallets.children.length,2);
+  assert.match(allText(nodes.wallets.children[0]),/0\.0%/);
+  assert.match(allText(nodes.wallets.children[1]),/100\.0%/);
+  assert.equal(nodes.resume.disabled,true);
+  assert.equal(nodes.pause.disabled,false);
+  assert.equal(nodes['run-state'].textContent,'In progress');
+  await vm.runInContext("control('pause')",ctx);
+  assert.equal(calls.at(-1)[0],'/api/control/pause');
+  assert.equal(calls.at(-1)[1].headers['X-Paper-Account'],'week1');
+  state.wallets.forEach(w=>w.paused=true);
+  vm.runInContext('render(fixture)',ctx);
+  assert.equal(nodes.resume.disabled,false);
+  await vm.runInContext("control('resume')",ctx);
+  assert.equal(calls.at(-1)[0],'/api/control/resume');
+  ctx.confirm=()=>false;
+  const count=calls.length;
+  await vm.runInContext("control('finish')",ctx);
+  assert.equal(calls.length,count);
+  ctx.confirm=()=>true;
+  await vm.runInContext("control('finish')",ctx);
+  assert.equal(calls.at(-1)[0],'/api/control/finish');
+  state.experiment.stopped_at=1001;state.experiment.completed_at=1002;
+  vm.runInContext('render(fixture)',ctx);
+  assert.equal(nodes['run-state'].textContent,'Completed');
+  assert.equal(nodes.resume.disabled,true);
+  assert.equal(nodes.finish.disabled,true);
+  state.wallets[0].trade_count=0;state.wallets[0].win_rate=null;state.wallets[0].wins=0;state.wallets[0].losses=0;
+  vm.runInContext('render(fixture)',ctx);
+  assert.match(allText(nodes.wallets.children[0]),/Closed-trade win rate —/);
+  console.log('Comparison UI harness passed: independent win rates, zero-trade placeholder, pause/resume requests, finish confirmation and final lock.');
+})().catch(e=>{console.error(e);process.exitCode=1;});

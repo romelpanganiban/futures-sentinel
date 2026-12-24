@@ -280,4 +280,19 @@ exits only; they do not guarantee losses stay within a budget.
 - [ ] Run actual week-long comparison on owner device, evaluate sample size
   and gaps/downtime, add matched historical and longer out-of-sample tests.
   Funding/liquidation, depth impact and real execution remain unvalidated.
-- [ ] Consider per-wallet alert routing and exportable comparison reports.
+- [x] Separate A/B private Telegram alerts, daily closed-trade summaries and final results.
+- [ ] Exportable comparison reports and owner-device Telegram delivery verification.
+
+### Comparison research plans and chart visualizations
+- [x] Persist entry-time decision snapshots and actual exit results; wins,
+  losses, P&L and counts by direction, market and recorded condition.
+  Unrecorded historical conditions remain Unknown.
+- [x] Live cached 15m candle visualization with FVG, order-block zones,
+  sweeps and paper trade levels; immutable saved entry candle charts.
+- [x] Closed-candle liquidity sweep and order-block observations on classic
+  runs, optional fixed new enhanced 14-check B variant. Existing weekly
+  comparison settings and deadline preserved.
+- [x] Outbound-only opt-in A/B labeled Telegram alerts and deduplicated
+  daily/final reports; use the local bounded queue without credentials in repo.
+- [ ] Verify actual rendered dashboards and Telegram delivery on the owner
+  device; collect adequate samples before assessing added filters.

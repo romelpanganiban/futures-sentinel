@@ -708,8 +708,9 @@ symbols get rotating order-book snapshots, not simultaneous exchange fills.
 Displayed liquidity is modeled independently for counterfactual accounts.
 One wallet's occupied position or equity floor cannot spend or halt the other
 wallet; shared data faults pause new entries in both, with explicit resume
-after healthy data. AI review and Telegram alerts are not used in comparison
-mode; no additional AI costs or exchange order permissions.
+after healthy data. AI review is not used in comparison mode; optional outbound
+Telegram alerts are available with local setup below. No additional AI costs or
+exchange order permissions.
 
 The separate dashboard shows, for each strategy: estimated equity, net and
 realized P&L, number of closed trades, wins/losses/breakeven, closed-trade
@@ -740,3 +741,77 @@ profitability. Compare matched exposure time, trade count, net results,
 drawdown and costs, not just win rate. Both still exclude funding, liquidation,
 market impact beyond modeled displayed size, and actual venue execution.
 Live orders remain locked.
+
+### Entry plans, SMC charts, breakdown and Telegram
+The comparison dashboard now displays actual closed-trade win rates by
+LONG/SHORT and market (up to 50 markets), as well as **condition at entry**
+(Pass / Fail / Unknown) for structure, FVG proximity, target room,
+liquidity sweep and order block. Count, wins, losses, breakeven, net P&L
+and win rate are calculated only from completed simulated trades. The
+condition groups overlap: their results do not establish the independent
+effect or causality of each indicator. A zero-trade group has no win rate.
+
+New queued entries persist the reference signal time/price, selected
+strategy, RSI, ATR, chart flags and estimated stop/target; filled positions
+also store actual fill, stop, target, margin, planned loss and **modeled net
+target P&L after estimated exit slippage and fees**. The actual closed result
+and fees remain in the journal. Choose **View saved entry chart** to inspect
+up to 48 completed 15m candles captured at admission, with the saved zones
+and labeled execution levels. Exit levels may be shown, but no later price
+candles are fabricated. Older trades keep their actual outcome and have
+Unknown for unrecorded entry conditions; they cannot acquire historical
+chart snapshots retrospectively.
+
+The **FVG & SMC chart** can inspect any cached eligible perpetual market:
+closed 15m candles, bullish/bearish active FVG, nearest support/resistance,
+liquidity sweeps, active order blocks, and open simulated trade levels.
+Live charts are local reads of the existing scanner cache, with freshness
+status; they do not cause additional exchange requests. Archived entry
+charts are separate from live price analysis.
+
+**Existing comparison runs retain their original strategy, balances and
+deadline.** The new rules are shadow observations in `week1` and other
+classic runs. To test a new enhanced B strategy (14 checks) independently,
+after finishing the current run or on a separate controlled experiment:
+
+```powershell
+python compare.py --run-id week2 --enhanced-smc --telegram
+```
+
+A remains the same 9 checks. B must pass the original 12 plus **both** of:
+- Liquidity sweep: within the latest eight completed 15m candles, pierce the
+  most recent already-confirmed swing low (bullish) or high (bearish) by
+  more than 0.05 ATR and close back through it. No subsequent closed 5m
+  close may invalidate that level.
+- Active order block: the last opposite-colored candle among the four
+  candles preceding the latest confirmed structure break within 12 bars,
+  using its full wick range. The zone is invalidated if later closed 5m
+  data reaches its far edge; proximity must be within 0.5 ATR of price.
+
+These are explicit, unvalidated price-action heuristics, not proof of
+institutional activity. Enhanced B may produce fewer signals. The new
+variant is fixed per run; a classic run cannot be converted in place.
+
+**Telegram for the existing comparison:** safely pause new entries, stop
+the old process (open paper positions and the deadline remain saved),
+update the repository and restart the same run:
+
+```powershell
+python compare.py --run-id week1 --telegram
+```
+
+Enter the bot token and your private chat ID **only in your local terminal**
+when prompted, or reuse locally configured `BOT_TELEGRAM_TOKEN` and
+`BOT_TELEGRAM_CHAT_ID`. A previously shared credential should be revoked
+and replaced through BotFather. `BOT_TELEGRAM=1` also enables notifications.
+No token/chat ID goes into a commit, the dashboard, or the paper state.
+Alerts include account-labeled observed entry/exit events, modeled plans
+and P&L, relevant pauses/protection events, the latest completed 24-hour
+closed-trade summary and final comparison results. First-time activation
+does not replay historical trade events. Reports are deduplicated in the
+local alert journal; uncertain Telegram delivery can still produce a retry.
+The dashboard reports delivery, queue and errors without displaying secrets.
+An alert failure is independent of trading. No inbound Telegram commands,
+paid broadcasts or real exchange orders are enabled. Restarting requires
+explicitly resuming eligible wallets; the seven-day wall-clock deadline is
+unchanged. Keep the device and network working for valid paper quote exits.

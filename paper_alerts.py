@@ -154,7 +154,7 @@ class AlertJournal:
 
     def observe(self,snapshot):
         account,seq=snapshot["account"],snapshot["seq"]
-        label=account if account=="default" else account[:8]
+        label=snapshot.get("label") or (account if account=="default" else account[:8])
         with self.tx() as db:
             row=db.execute("SELECT seq FROM cursors WHERE account=?",(account,)).fetchone()
             if row is None:
@@ -186,6 +186,14 @@ class AlertJournal:
             db.execute("UPDATE cursors SET seq=? WHERE account=?",(seq,account))
             self._trim(db)
 
+    def report_once(self,seq,text):
+        """Persist a unique comparison summary independently of event cursors."""
+        with self.tx() as db:
+            db.execute("CREATE TABLE IF NOT EXISTS reports (seq INTEGER PRIMARY KEY)")
+            inserted=db.execute("INSERT OR IGNORE INTO reports(seq) VALUES(?)",(seq,)).rowcount
+            if inserted:self._add(db,"comparison-report",seq,text)
+            self._trim(db)
+
     @staticmethod
     def _trim(db):
         excess=max(0,db.execute("SELECT COUNT(*) FROM outbox").fetchone()[0]-MAX_QUEUE)
@@ -215,7 +223,7 @@ class PaperAlertWorker:
         self.journal=AlertJournal(Path(state_path).with_suffix(".alerts.sqlite"),client.destination)
         self._status={"enabled":True,"sent":0,"queued":0,"dropped":0,"error":None,"blocked":False}
         self.blocked=False
-        self.journal.observe(self.snapshot())
+        self.observe()
 
     def snapshot(self):
         with self.lock:
@@ -223,13 +231,16 @@ class PaperAlertWorker:
             return {"account":s["paper_account"]["id"],"seq":s["event_seq"],
                     "events":[dict(x) for x in s["events"]]}
 
+    def observe(self):
+        self.journal.observe(self.snapshot())
+
     def status(self):
         return dict(self._status)
 
     def once(self):
         # Copy the paper state briefly, then release the lock before any
         # SQLite or HTTP operation. Alert failure never changes order state.
-        self.journal.observe(self.snapshot())
+        self.observe()
         now=self.clock()
         item=None if self.blocked else self.journal.head(now)
         error=self._status["error"]

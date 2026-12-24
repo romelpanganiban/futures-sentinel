@@ -279,3 +279,27 @@ not accessible on the phone, use a permitted working connection/device or
 leave the run paused; do not bypass access restrictions or switch to spot.
 The usual `phone.py` accounts at port 8080 are not shared with this separate
 comparison. See README for fixed parameters and research limitations.
+
+### Comparison upgrade: charts, breakdown and private alerts
+
+To update the current experiment, pause new entries, stop the process,
+pull the updated main branch, then run the same run ID:
+
+```bash
+cd ~/futures-sentinel
+git switch main
+git pull --ff-only
+python compare.py --run-id week1 --telegram
+```
+
+Use the locally prompted Telegram token/private chat ID; never paste them
+in GitHub or conversations. Review alert status in the dashboard and resume
+eligible wallets after the feed is healthy. Your existing week1 balances,
+positions and deadline persist. During the restart, no paper exits can be
+monitored until the process and quotes return. Your original B still uses
+12 checks; the new sweep and order-block information appears as chart/entry
+observations. New entries have saved chart snapshots and result breakdowns.
+For a separate new 14-check B experiment use
+`python compare.py --run-id week2 --enhanced-smc --telegram` after the
+current comparison, not the existing run ID. See README for heuristic
+definitions. If data remains unavailable, keep entries paused.

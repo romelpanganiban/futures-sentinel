@@ -303,3 +303,17 @@ For a separate new 14-check B experiment use
 `python compare.py --run-id week2 --enhanced-smc --telegram` after the
 current comparison, not the existing run ID. See README for heuristic
 definitions. If data remains unavailable, keep entries paused.
+
+### Three-way comparison on Termux
+
+After pulling the update, pause/stop the previous process if it uses port 8081
+(or choose another port). A new run ID creates three isolated virtual wallets,
+without replacing previous results.
+
+```sh
+python compare.py --run-id threeway1 --three-way --reward-risk 2 --telegram
+```
+
+Open http://127.0.0.1:8081 on your phone and start all accounts once the market
+feed is healthy. Use the same run ID when restarting. Omit --telegram for
+testing without alerts. See README for the exact entry rules and limitations.

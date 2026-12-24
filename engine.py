@@ -160,9 +160,16 @@ class PaperEngine:
         self.s["events"]=(self.s["events"]+[{"time":t or self.s["last_time"],"message":message,
             "seq":self.s["event_seq"],"symbol":self.s.get("focus_symbol")}])[-100:]
 
+    def resume_blocker(self):
+        """The same account protection check used by the resume action."""
+        if self.s["account_halted"] or self.floor_reached(self.equity()):
+            return "Account equity protection is locked. Review risk settings first."
+        return None
+
     def pause(self,paused=True):
-        if not paused and (self.s["account_halted"] or self.floor_reached(self.equity())):
-            raise ValueError("Account equity protection is locked. Review risk settings first.")
+        if not paused:
+            blocker=self.resume_blocker()
+            if blocker:raise ValueError(blocker)
         self.s["paused"]=paused
         self.s["pending"]=None
         self.event("New entries paused; existing paper stops remain active." if paused else "New paper entries enabled.")

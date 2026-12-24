@@ -9,7 +9,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from http.cookies import SimpleCookie, CookieError
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlsplit
 from pathlib import Path
 
 from advisor import make_review
@@ -316,6 +316,20 @@ def make_server(bot, password, port=8080, *, comparison=False):
                 return
             if self.path == "/api/status":
                 self.respond(200, bot.status())
+            elif comparison and urlsplit(self.path).path=="/api/comparison/chart":
+                try:
+                    query=parse_qs(urlsplit(self.path).query,strict_parsing=True,max_num_fields=1)
+                    if set(query)!={"symbol"} or len(query["symbol"])!=1:raise ValueError()
+                    self.respond(200,bot.chart(query["symbol"][0]))
+                except ValueError:
+                    self.respond(400,{"error":"Select a valid MEXC perpetual market."})
+            elif comparison and urlsplit(self.path).path=="/api/comparison/plan":
+                try:
+                    query=parse_qs(urlsplit(self.path).query,strict_parsing=True,max_num_fields=3)
+                    if set(query)!={"account","symbol","signal"} or any(len(v)!=1 for v in query.values()):raise ValueError()
+                    self.respond(200,bot.plan_chart(query["account"][0],query["symbol"][0],int(query["signal"][0])))
+                except ValueError:
+                    self.respond(400,{"error":"Recorded plan chart unavailable."})
             else:
                 self.respond(404, {"error": "Not found"})
 

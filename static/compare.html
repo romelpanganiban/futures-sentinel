@@ -8,7 +8,7 @@
 :root{color-scheme:dark;--bg:#0c1118;--panel:#141e29;--border:#2a3947;--text:#e9f0f7;--muted:#a3b3c3;--mint:#69e0b0;--blue:#80b6ff;--red:#fb939c;--amber:#f2cc89;font:15px/1.5 system-ui,sans-serif}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text)}main{width:min(1120px,100%);margin:auto;padding:24px 20px 44px}h1,h2,h3,p{margin:0}h1{font-size:clamp(22px,4vw,32px);letter-spacing:-.8px}h2{font-size:19px;letter-spacing:-.3px}h3{font-size:15px}.muted,small{color:var(--muted)}.positive{color:var(--mint)}.negative{color:var(--red)}.warning{color:var(--amber)}.badge{border:1px solid #826239;color:var(--amber);border-radius:999px;padding:5px 10px;font-size:12px;font-weight:700;white-space:nowrap}header,.topline{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header{margin-bottom:22px}header p{margin-top:3px}
 .panel{background:var(--panel);border:1px solid var(--border);border-radius:16px;padding:19px;margin-bottom:16px}.controls{display:flex;gap:9px;flex-wrap:wrap;margin:16px 0 10px}button{font:inherit;font-weight:650;border:1px solid var(--border);color:var(--text);background:#1c2a38;border-radius:9px;min-height:44px;padding:10px 15px;cursor:pointer}button.primary{background:var(--mint);color:#09271b}button:disabled{opacity:.42;cursor:not-allowed}.status{padding:11px 13px;border-radius:9px;background:#101923;margin-top:12px;overflow-wrap:anywhere}.message{min-height:24px;margin-top:7px;color:var(--amber)}.timer{font-size:25px;font-weight:700;font-variant-numeric:tabular-nums}.progress{height:8px;border-radius:4px;overflow:hidden;background:#283543;margin:12px 0}.progress div{height:100%;background:var(--mint);width:0%}.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:12px}.facts>div{padding:9px 0;border-bottom:1px solid var(--border)}.facts small{display:block;font-size:12px}.facts b{font-size:15px}
-.wallets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.wallet{border-top:3px solid var(--blue);margin-bottom:16px}.wallet.smc{border-top-color:var(--mint)}.wallet h2{font-size:19px}.state{font-size:12px;font-weight:650}.hero{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:19px 0}.hero>div{min-width:0}.hero small{display:block;font-size:13px}.value{font-size:clamp(25px,4vw,36px);font-weight:750;letter-spacing:-1px;font-variant-numeric:tabular-nums}.subvalue{font-size:13px}.wallet dl{display:grid;grid-template-columns:1fr 1fr;gap:9px 16px;margin:10px 0}.wallet dl div{padding:8px 0;border-bottom:1px solid var(--border)}dt{font-size:12px;color:var(--muted)}dd{margin:2px 0 0;font-weight:650;font-variant-numeric:tabular-nums}.position{margin:14px 0 0;padding:11px;border:1px solid var(--border);border-radius:9px;background:#101923}.position p{font-size:13px;margin:5px 0;overflow-wrap:anywhere}.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;text-align:left;white-space:nowrap;font-variant-numeric:tabular-nums;font-size:13px}td,th{padding:9px 8px;border-bottom:1px solid var(--border)}th{color:var(--muted);font-weight:600}td:first-child,th:first-child{padding-left:0}tbody tr:last-child td{border-bottom:0}.journal h3{margin:18px 0 8px}.journal .empty{padding:12px 0;color:var(--muted)}.legend{display:flex;gap:20px;flex-wrap:wrap;color:var(--muted);font-size:13px}.swatch{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px}.chart{display:block;width:100%;height:220px;margin-top:12px}details{margin-top:10px}summary{cursor:pointer;font-size:13px;color:var(--muted)}.event{color:var(--muted);font-size:12px;padding:5px 0;overflow-wrap:anywhere}@media(max-width:650px){main{padding:15px 12px 30px}.wallets{grid-template-columns:1fr;gap:0}.panel{padding:15px}.hero{gap:10px}.controls button{flex:1 1 130px}.chart{height:180px}}
+.wallets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.wallet{border-top:3px solid var(--blue);margin-bottom:16px}.wallet.smc{border-top-color:var(--mint)}.wallet.hybrid{border-top-color:#c6a4ff}.wallets.three{grid-template-columns:repeat(3,minmax(0,1fr))}@media(max-width:950px){.wallets.three{grid-template-columns:1fr}}.wallet h2{font-size:19px}.state{font-size:12px;font-weight:650}.hero{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:19px 0}.hero>div{min-width:0}.hero small{display:block;font-size:13px}.value{font-size:clamp(25px,4vw,36px);font-weight:750;letter-spacing:-1px;font-variant-numeric:tabular-nums}.subvalue{font-size:13px}.wallet dl{display:grid;grid-template-columns:1fr 1fr;gap:9px 16px;margin:10px 0}.wallet dl div{padding:8px 0;border-bottom:1px solid var(--border)}dt{font-size:12px;color:var(--muted)}dd{margin:2px 0 0;font-weight:650;font-variant-numeric:tabular-nums}.position{margin:14px 0 0;padding:11px;border:1px solid var(--border);border-radius:9px;background:#101923}.position p{font-size:13px;margin:5px 0;overflow-wrap:anywhere}.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;text-align:left;white-space:nowrap;font-variant-numeric:tabular-nums;font-size:13px}td,th{padding:9px 8px;border-bottom:1px solid var(--border)}th{color:var(--muted);font-weight:600}td:first-child,th:first-child{padding-left:0}tbody tr:last-child td{border-bottom:0}.journal h3{margin:18px 0 8px}.journal .empty{padding:12px 0;color:var(--muted)}.legend{display:flex;gap:20px;flex-wrap:wrap;color:var(--muted);font-size:13px}.swatch{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px}.chart{display:block;width:100%;height:220px;margin-top:12px}details{margin-top:10px}summary{cursor:pointer;font-size:13px;color:var(--muted)}.event{color:var(--muted);font-size:12px;padding:5px 0;overflow-wrap:anywhere}@media(max-width:650px){main{padding:15px 12px 30px}.wallets{grid-template-columns:1fr;gap:0}.panel{padding:15px}.hero{gap:10px}.controls button{flex:1 1 130px}.chart{height:180px}}
 select{font:inherit;background:#101923;color:var(--text);border:1px solid var(--border);border-radius:9px;padding:10px;min-height:44px;max-width:100%}.technical-chart{width:100%;height:340px;display:block;margin:15px 0 8px}.plan-flags{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}.flag{font-size:12px;padding:4px 7px;border:1px solid var(--border);border-radius:7px}.flag.positive{border-color:#326b58}.flag.negative{border-color:#78464d}.breakdown-title{margin-top:12px}.plan-row{padding:10px 0;border-bottom:1px solid var(--border)}.plan-row:last-child{border:none}.chart-control{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.subsection{margin-top:18px}@media(max-width:650px){.technical-chart{height:270px}.chart-control select{width:100%}}
 </style>
 </head>
@@ -19,8 +19,8 @@ select{font:inherit;background:#101923;color:var(--text);border:1px solid var(--
 <div class="topline"><div><small>Seven-day experiment</small><h2 id="run-state">Connecting…</h2></div><div class="timer" id="remaining">—</div></div>
 <div class="progress" role="progressbar" aria-label="Experiment elapsed" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progress"><div id="progress-fill"></div></div>
 <div class="facts" id="run-times"></div>
-<div class="controls"><button type="button" class="primary" id="resume" disabled>Start both accounts</button><button type="button" id="pause" disabled>Pause entries</button><button type="button" id="finish" disabled>Finish early</button></div>
-<p class="muted">Both wallets start with 100 virtual USDT. Pausing or restarting does not extend the seven-day window. At the deadline, new entries stop and remaining positions request closure at valid executable quotes.</p>
+<div class="controls"><button type="button" class="primary" id="resume" disabled>Start accounts</button><button type="button" id="pause" disabled>Pause entries</button><button type="button" id="finish" disabled>Finish early</button></div>
+<p class="muted">Each wallet starts with 100 virtual USDT. Pausing or restarting does not extend the seven-day window. At the deadline, new entries stop and remaining positions request closure at valid executable quotes.</p>
 <div class="status" id="feed-status" role="status">Waiting for data…</div><p id="message" class="message" role="status" aria-live="polite"></p>
 <div class="facts" id="scan-stats"></div>
 </section>
@@ -35,13 +35,13 @@ select{font:inherit;background:#101923;color:var(--text);border:1px solid var(--
 </section>
 <section class="panel"><h2>Telegram notifications</h2><div id="telegram-facts" class="facts"></div><p id="telegram-note" class="muted">Enable using --telegram at local startup. No keys are displayed.</p></section>
 <section class="panel">
-<div class="topline"><h2>Estimated equity history</h2><div class="legend"><span><i class="swatch" style="background:#80b6ff"></i>RSI / EMA</span><span><i class="swatch" style="background:#69e0b0"></i>+ FVG / SMC</span></div></div>
-<canvas id="chart" class="chart" role="img" aria-label="Estimated equity histories of both paper accounts"></canvas>
+<div class="topline"><h2>Estimated equity history</h2><div class="legend" id="equity-legend"></div></div>
+<canvas id="chart" class="chart" role="img" aria-label="Estimated equity histories of the paper accounts"></canvas>
 <p class="muted">15-minute recorded paper equity observations for the experiment, plus final equity; gaps longer than 30 minutes are not joined. Open-position equity may be stale. Closed trade results include modeled fees and slippage, not funding or liquidation.</p>
 </section>
 <section class="panel">
 <h2>Matched risk settings</h2><div class="facts" id="risk"></div>
-<p class="muted" style="margin-top:12px">B uses every A condition plus confirmed market structure, active FVG proximity and room to the target. Enhanced B additionally requires liquidity sweep and order block proximity. Only the entry filters differ. Scanner coverage rotates through eligible markets. More trades or a higher win rate alone does not establish a better strategy; compare net P&amp;L, trade count, costs and drawdown. A week is an initial sample, not proof of profitability.</p>
+<p id="strategy-note" class="muted" style="margin-top:12px">B uses every A condition plus confirmed market structure, active FVG proximity and room to the target. Enhanced B additionally requires liquidity sweep and order block proximity. Only the entry filters differ. Scanner coverage rotates through eligible markets. More trades or a higher win rate alone does not establish a better strategy; compare net P&amp;L, trade count, costs and drawdown. A week is an initial sample, not proof of profitability.</p>
 </section>
 </main>
 <script>
@@ -51,6 +51,8 @@ const signed=n=>n==null?'—':(n>0?'+':'')+money(n);
 const percent=n=>n==null?'—':Number(n).toFixed(1)+'%';
 const price=n=>n==null?'—':Number(n).toLocaleString('en-US',{maximumFractionDigits:8});
 const date=t=>!t?'—':new Date(t*1000).toLocaleString();
+const accountLetter=id=>({baseline:'A',smc:'B',hybrid:'C'}[id]||id);
+const accountColor=id=>({baseline:'#80b6ff',smc:'#69e0b0',hybrid:'#c6a4ff'}[id]||'#a3b3c3');
 const hue=n=>n>0?'positive':n<0?'negative':'';
 let last=null,busy=false,marketChart=null,marketKey='',marketRequest=0,archivedChart=false;
 function node(tag,content,cls){const e=document.createElement(tag);if(content!=null)e.textContent=content;if(cls)e.className=cls;return e;}
@@ -58,7 +60,7 @@ function facts(host,rows){host.replaceChildren();for(const [label,value] of rows
 function renderWallet(w){
   const card=node('section',null,'panel wallet '+w.id);
   const header=node('div',null,'topline');
-  const name=node('div');name.append(node('small',(w.id==='baseline'?'A':'B')+' · '+(w.checks||(w.id==='baseline'?9:12))+' checks'),node('h2',w.name));
+  const name=node('div');name.append(node('small',accountLetter(w.id)+' · '+(w.checks||(w.id==='baseline'?9:12))+' checks'),node('h2',w.name));
   const state=w.halted?'Equity floor locked':w.position?.exit_requested?'Exit requested':w.daily_blocked?'Daily loss limit':w.paused?'Paused':'Enabled';
   header.append(name,node('span',state,'state '+(w.halted||w.daily_blocked?'warning':w.paused?'muted':'positive')));card.append(header);
   const hero=node('div',null,'hero');
@@ -66,7 +68,7 @@ function renderWallet(w){
   const win=node('div');win.append(node('small','Closed-trade win rate'),node('div',percent(w.win_rate),'value'),node('div',w.wins+' W / '+w.losses+' L / '+w.breakeven+' BE','subvalue muted'));
   hero.append(equity,win);card.append(hero);
   const dl=node('dl');
-  for(const [k,v] of [['Closed trades',String(w.trade_count)],['Realized net P&L',signed(w.realized_pnl)],['Maximum drawdown',percent(w.max_drawdown)],['Fees paid (modeled)',money(w.fees)],['Average closed P&L',signed(w.avg_trade)],['Profit factor',w.profit_factor==null?'—':w.profit_factor.toFixed(2)]]){
+  for(const [k,v] of [['Closed trades',String(w.trade_count)+(last?.wallets.length===3?' / 100 research target':'')],['Realized net P&L',signed(w.realized_pnl)],['Maximum drawdown',percent(w.max_drawdown)],['Fees paid (modeled)',money(w.fees)],['Average closed P&L',signed(w.avg_trade)],['Profit factor',w.profit_factor==null?'—':w.profit_factor.toFixed(2)]]){
     const d=node('div');d.append(node('dt',k),node('dd',v));dl.append(d);
   }
   card.append(dl);
@@ -157,17 +159,19 @@ function render(s){
   const progress=Math.min(100,elapsed/(7*86400)*100);el('progress-fill').style.width=progress+'%';el('progress').setAttribute('aria-valuenow',String(Math.round(progress)));
   facts(el('run-times'),[['Run ID',s.comparison_id],['Started',date(x.started_at)],['Scheduled end',date(x.ends_at)],['Entries stopped',date(x.stopped_at)],['Final valid close',date(x.completed_at)]]);
   const canResume=!stopped&&!s.data_error&&s.wallets.some(w=>w.paused&&!w.halted&&!w.daily_blocked&&!w.resume_blocker&&w.quote_fresh);
-  el('resume').disabled=busy||!canResume;el('resume').textContent=started?'Resume eligible accounts':'Start both accounts';
+  el('resume').disabled=busy||!canResume;el('resume').textContent=started?'Resume eligible accounts':'Start accounts';
   el('pause').disabled=busy||stopped||!started||s.wallets.every(w=>w.paused&&!w.pending);
   el('finish').disabled=busy||!started||stopped;
   text('feed-status',s.data_error||(done?'Run complete · no new market requests':'Shared market data healthy · simulated trades only'));el('feed-status').className='status '+(s.data_error?'warning':'positive');
-  const c=s.scan.chart_counts||{};
-  facts(el('scan-stats'),[['Eligible perpetuals',String(s.scan.eligible)],['History loaded',String(s.scan.warmed)],['Current candles',String(s.scan.current)],['Quote checks',String(s.scan.quote_checks)],['A signals this session',String((c.baseline_long||0)+(c.baseline_short||0))],['B signals this session',String(x.smc_variant==='enhanced'?s.scan.enhanced_signals||0:(c.smc_long||0)+(c.smc_short||0))],['Enhanced SMC signals',String(s.scan.enhanced_signals||0)]]);
+  const c=s.scan.chart_counts||{},three=s.wallets.length===3;
+  facts(el('scan-stats'),[['Eligible perpetuals',String(s.scan.eligible)],['History loaded',String(s.scan.warmed)],['Current candles',String(s.scan.current)],['Quote checks',String(s.scan.quote_checks)],['A signals this session',String((c.baseline_long||0)+(c.baseline_short||0))],['B signals this session',String(three?s.scan.standalone_signals||0:x.smc_variant==='enhanced'?s.scan.enhanced_signals||0:(c.smc_long||0)+(c.smc_short||0))],[three?'C hybrid signals this session':'Enhanced SMC signals',String(three?s.scan.hybrid_signals||0:s.scan.enhanced_signals||0)]]);
   const a=s.alerts||{};facts(el('telegram-facts'),[['Status',a.enabled?(a.blocked?'Blocked · check setup':'Enabled'):'Off'],['Sent this session',String(a.sent||0)],['Queued',String(a.queued||0)],['Dropped',String(a.dropped||0)]]);
-  text('telegram-note',a.error|| (a.enabled?'Private outbound notifications for both test wallets.':'Enable using --telegram at local startup.'));
-  text('variant-note',x.smc_variant==='enhanced'?'Enhanced B requires liquidity sweep AND nearby active order block, plus the original 12 checks.':'Classic B stays at 12 checks. Liquidity sweep and order block are shadow observations for both accounts.');
+  text('telegram-note',a.error|| (a.enabled?'Private outbound notifications for each test wallet.':'Enable using --telegram at local startup.'));
+  text('variant-note',three?'B requires structure, FVG, target room, sweep, order block and 5m directional close. C also requires the RSI / EMA baseline.':x.smc_variant==='enhanced'?'Enhanced B requires liquidity sweep AND nearby active order block, plus the original 12 checks.':'Classic B stays at 12 checks. Liquidity sweep and order block are shadow observations for both accounts.');
   updateMarket(s);
-  const host=el('wallets');const expanded=Array.from(host.querySelectorAll('details')).map(d=>d.open);host.replaceChildren(...s.wallets.map(renderWallet));Array.from(host.querySelectorAll('details')).forEach((d,i)=>d.open=!!expanded[i]);draw(s);
+  text('strategy-note',three?'All three use the same risk and market feed. B trades price-action checks without EMA/RSI entry gates; C requires A and B to agree on direction. An initial week or even 100 trades does not prove future profitability. Compare costs, net P&L and drawdown.':'B uses every A condition plus confirmed market structure, active FVG proximity and room to the target. Enhanced B also requires sweep and order block. Compare costs, net P&L and drawdown, not win rate alone.');
+  const legend=el('equity-legend');legend.replaceChildren(...s.wallets.map(w=>{const item=node('span'),swatch=node('i',null,'swatch');swatch.style.background=accountColor(w.id);item.append(swatch,node('span',accountLetter(w.id)+' · '+w.name));return item;}));
+  const host=el('wallets');host.className='wallets'+(three?' three':'');const expanded=Array.from(host.querySelectorAll('details')).map(d=>d.open);host.replaceChildren(...s.wallets.map(renderWallet));Array.from(host.querySelectorAll('details')).forEach((d,i)=>d.open=!!expanded[i]);draw(s);
   const r=s.rules;facts(el('risk'),[['Starting funds per wallet',money(r.starting_balance)],['Equity floor',money(r.equity_floor)],['Reward : risk',r.reward_risk+':1'],['Leverage',r.leverage+'×'],['Risk per trade',percent(100*r.risk_fraction)],['Daily loss cap',percent(100*r.daily_loss_fraction)],['Maximum margin',percent(100*r.margin_fraction)],['Simultaneous positions',r.max_positions+' per wallet'],['Modeled taker fee',(100*r.fee).toFixed(3)+'% / side']]);
 }
 function draw(s){
@@ -180,7 +184,7 @@ function draw(s){
   ctx.font='11px system-ui';ctx.lineWidth=1;ctx.fillStyle='#a3b3c3';ctx.strokeStyle='#2a3947';
   for(let i=0;i<=4;i++){const y=top+(bottom-top)*i/4,v=max-(max-min)*i/4;ctx.beginPath();ctx.moveTo(pad,y);ctx.lineTo(w-8,y);ctx.stroke();ctx.fillText('$'+v.toFixed(1),0,y+3);}
   const px=t=>pad+Math.max(0,Math.min(1,(t-start)/(end-start)))*(w-pad-8),py=v=>bottom-(v-min)/(max-min)*(bottom-top);
-  for(let i=0;i<sets.length;i++){const p=sets[i];if(!p.length)continue;ctx.strokeStyle=i===0?'#80b6ff':'#69e0b0';ctx.lineWidth=2;ctx.beginPath();for(let j=0;j<p.length;j++){const x=px(p[j].time),y=py(p[j].value);j&&p[j].time-p[j-1].time<=1800?ctx.lineTo(x,y):ctx.moveTo(x,y);}ctx.stroke();ctx.fillStyle=ctx.strokeStyle;for(const m of [p[0],p[p.length-1]]){ctx.beginPath();ctx.arc(px(m.time),py(m.value),2.5,0,Math.PI*2);ctx.fill();}}
+  for(let i=0;i<sets.length;i++){const p=sets[i];if(!p.length)continue;ctx.strokeStyle=accountColor(s.wallets[i].id);ctx.lineWidth=2;ctx.beginPath();for(let j=0;j<p.length;j++){const x=px(p[j].time),y=py(p[j].value);j&&p[j].time-p[j-1].time<=1800?ctx.lineTo(x,y):ctx.moveTo(x,y);}ctx.stroke();ctx.fillStyle=ctx.strokeStyle;for(const m of [p[0],p[p.length-1]]){ctx.beginPath();ctx.arc(px(m.time),py(m.value),2.5,0,Math.PI*2);ctx.fill();}}
   ctx.fillStyle='#a3b3c3';ctx.fillText('Start',pad,h-4);const label='Latest recorded';ctx.fillText(label,w-8-ctx.measureText(label).width,h-4);
 }
 function drawMarket(data){
@@ -198,7 +202,7 @@ function drawMarket(data){
     if(sweep)marks.push({...sweep,label:side.toUpperCase()+' sweep'});
   }
   for(const [k,label] of [['support','Support'],['resistance','Resistance']])if(data.chart?.[k]!=null)lines.push({value:data.chart[k],label,color:'#80b6ff'});
-  for(const p of data.positions||[])for(const [k,label,color] of [['entry','Entry','#80b6ff'],['stop','SL','#fb939c'],['target','TP','#69e0b0'],['exit','Exit','#a3b3c3']])if(p[k]!=null)lines.push({value:p[k],label:(p.account==='baseline'?'A ':'B ')+label,color});
+  for(const p of data.positions||[])for(const [k,label,color] of [['entry','Entry','#80b6ff'],['stop','SL','#fb939c'],['target','TP','#69e0b0'],['exit','Exit','#a3b3c3']])if(p[k]!=null)lines.push({value:p[k],label:accountLetter(p.account)+' '+label,color});
   const values=bars.flatMap(b=>[b.high,b.low]).concat(zones.flatMap(z=>[z.lower,z.upper]),lines.map(l=>l.value),marks.map(m=>m.extreme)).filter(Number.isFinite);
   const lo=Math.min(...values),hi=Math.max(...values),span=Math.max(hi-lo,hi*.001,1e-12),min=lo-span*.06,max=hi+span*.06;
   const start=bars[0].time,end=bars.at(-1).time+900;
@@ -225,7 +229,7 @@ function renderMarketChart(c){
     marketChart=c;drawMarket(c);
     text('market-chart-status',c.symbol+' · '+(c.archived?'Saved entry snapshot '+date(c.signal_time)+(c.outcome==null?'':' · Result '+signed(c.outcome)):c.fresh?'Fresh completed candles':'Awaiting fresh analysis / cached data')+' · '+c.candles.length+' bars');
     const zone=z=>z?price(z.lower)+' – '+price(z.upper)+(z.near?' · near':' · distant'):'None';
-    facts(el('market-chart-facts'),[['Baseline signal',c.chart?.baseline_signal||'Waiting'],['Classic SMC',c.chart?.experimental_signal||'Waiting'],['Enhanced SMC',c.enhanced_signal],['15m structure',c.chart?.structure?.bias||'—'],['Bullish FVG',zone(c.chart?.gaps?.long)],['Bearish FVG',zone(c.chart?.gaps?.short)],['Bullish sweep',c.extra?.sweeps?.long?price(c.extra.sweeps.long.level):'None'],['Bearish sweep',c.extra?.sweeps?.short?price(c.extra.sweeps.short.level):'None'],['Bullish order block',zone(c.extra?.blocks?.long)],['Bearish order block',zone(c.extra?.blocks?.short)],['Support',price(c.chart?.support)],['Resistance',price(c.chart?.resistance)]]);
+    facts(el('market-chart-facts'),[['Baseline signal',c.chart?.baseline_signal||'Waiting'],['Classic SMC',c.chart?.experimental_signal||'Waiting'],['Enhanced SMC',c.enhanced_signal],...(last?.wallets.length===3&&!c.archived?[['Standalone SMC',c.standalone_signal||'HOLD'],['Hybrid',c.hybrid_signal||'HOLD']]:[]),['15m structure',c.chart?.structure?.bias||'—'],['Bullish FVG',zone(c.chart?.gaps?.long)],['Bearish FVG',zone(c.chart?.gaps?.short)],['Bullish sweep',c.extra?.sweeps?.long?price(c.extra.sweeps.long.level):'None'],['Bearish sweep',c.extra?.sweeps?.short?price(c.extra.sweeps.short.level):'None'],['Bullish order block',zone(c.extra?.blocks?.long)],['Bearish order block',zone(c.extra?.blocks?.short)],['Support',price(c.chart?.support)],['Resistance',price(c.chart?.resistance)]]);
 }
 async function refresh(){
   try{const response=await fetch('/api/status',{cache:'no-store'});if(response.status===401){location.href='/';return;}if(!response.ok)throw Error('HTTP '+response.status);render(await response.json());}
@@ -233,7 +237,7 @@ async function refresh(){
 }
 async function control(action){
   if(busy||!last)return;
-  if(action==='finish'&&!confirm('Stop BOTH accounts permanently for this run? Any open paper positions will request closure at valid quotes.'))return;
+  if(action==='finish'&&!confirm('Stop all accounts permanently for this run? Any open paper positions will request closure at valid quotes.'))return;
   busy=true;for(const id of ['resume','pause','finish'])el(id).disabled=true;text('message','');
   try{const res=await fetch('/api/control/'+action,{method:'POST',headers:{'X-Bot-Action':'1','X-Paper-Account':last.comparison_id}});if(!res.ok){let reason='Request failed';try{reason=(await res.json()).error||reason;}catch(_){}text('message','HTTP '+res.status+' · '+reason);}else text('message',action==='finish'?'End requested; waiting for valid paper exits.':action==='pause'?'New entries paused.':'Eligible accounts enabled; waiting for new completed candles.');}
   catch(e){text('message','Cannot reach the local comparison process.');}

@@ -815,3 +815,36 @@ An alert failure is independent of trading. No inbound Telegram commands,
 paid broadcasts or real exchange orders are enabled. Restarting requires
 explicitly resuming eligible wallets; the seven-day wall-clock deadline is
 unchanged. Keep the device and network working for valid paper quote exits.
+
+### Three-way paper experiment (new run ID)
+
+Compare three independent 100 virtual USDT wallets on one shared MEXC public
+perpetual market scan. Keep previous two-wallet run IDs unchanged.
+
+```sh
+python compare.py --run-id threeway1 --three-way --reward-risk 2 --telegram
+```
+
+Open http://127.0.0.1:8081 locally, sign in as owner with your dashboard password,
+wait for healthy data, then select **Start accounts**. Telegram is optional;
+omit the flag if you do not want alerts. Use the same run ID on restart (the
+wallet layout and reward:risk are persisted). Do not combine --three-way with
+--enhanced-smc. A new ID never modifies the historical comparison.
+
+* A: existing nine-check EMA/RSI baseline (1h trend, 15m setup, 5m confirmation).
+* B: standalone price-action experiment: confirmed 15m structure bias, active
+  nearby FVG, opposing-level target room, confirmed liquidity sweep, nearby
+  active order block, and a completed 5m directional candle (close above both
+  open and previous close for long, below both for short). EMA/RSI are not
+  entry gates for B; indicator history is still shared for ATR and ranking.
+* C: hybrid; A and B must independently signal the same direction on the same
+  fresh closed candle. No future candles or extra market requests.
+
+All wallets use the same 2x leverage, 1% risk budget, 3% daily loss cap,
+35% margin limit, 80 USDT equity floor and one position per wallet. Targets
+and stops use the existing ATR-based simulated fill engine, with fees and
+slippage, not funding or liquidation. Data errors pause all new entries.
+The seven-day run is an initial experiment; 100 closed trades per strategy
+is a research target, not a guaranteed number of trades or a proof of return.
+Dashboard curves, entry plans, trade breakdowns and private Telegram summaries
+remain separate for A, B and C. No exchange credentials or real orders.

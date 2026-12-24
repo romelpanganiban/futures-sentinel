@@ -86,7 +86,8 @@ class PhoneBot:
     def configure(self, body, watchlist=False):
         with self.lock:
             keys={"expected_id","symbols"} if watchlist else {"expected_id","reward_risk","equity_floor","acknowledge"}
-            portfolio = not watchlist and isinstance(self.engine, MexcPortfolioEngine) and set(body)==keys|{"max_positions"}
+            extra=set(body)-keys
+            portfolio = not watchlist and isinstance(self.engine, MexcPortfolioEngine) and keys<=set(body) and extra<={"max_positions","chart_mode"}
             if set(body)!=keys and not portfolio:raise AccountError("Invalid settings fields.")
             if body["expected_id"]!=self.accounts.active_id:raise AccountError("Active account changed. Refresh.",409)
             try:
@@ -98,8 +99,11 @@ class PhoneBot:
                     self.last_poll=None
                     self.error="Watchlist changed; waiting for new market data."
                 else:
+                    before=(self.engine.chart_mode,self.engine.r.reward_risk) if portfolio else None
                     self.engine.configure_risk(body["reward_risk"],body["equity_floor"],body["acknowledge"],
-                                               **({"max_positions":body["max_positions"]} if portfolio else {}))
+                                               **({k:body[k] for k in extra} if portfolio else {}))
+                    if portfolio and before!=(self.engine.chart_mode,self.engine.r.reward_risk):
+                        self.runner.invalidate_chart_rows()
                     if isinstance(self.runner,MexcSmartRunner):self.runner.cancel_recovery()
             except ValueError as exc:raise AccountError(str(exc),409) from exc
             self.save()

@@ -607,3 +607,16 @@ process cleanly, preserve/back up saved state and restart the updated code;
 monitoring is unavailable during the restart. All controls are simulated
 only: no actual exchange order or account connection. Other feed modes
 retain their existing exit behavior.
+
+### Start / pause request troubleshooting
+
+If the control request is refused, Bot controls now displays the HTTP status
+and safe server-provided reason instead of a generic popup. A refused Start
+can be caused by stale quote/candle data, an account equity halt, a daily loss
+cutoff in portfolio mode, a pending exit, or a changed active paper account.
+The current resume blocker is checked under the state lock and shown in the
+status response; a transient refusal remains visible after the dashboard
+refreshes. If persistence raises an OS error during Start/Pause, entries
+remain paused and the response explains to check the state folder and disk
+space. A connection failure is separate from a server refusal. Do not
+remove the risk guards or delete the account state to force a start.

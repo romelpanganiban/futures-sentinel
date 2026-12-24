@@ -266,3 +266,18 @@ exits only; they do not guarantee losses stay within a budget.
   A/B backtesting with realistic funding/liquidation, costs and out-of-sample
   validation; review correlation/exposure before considering further changes.
   No profitability claim or live-execution permission change.
+
+### One-week parallel chart-strategy experiment
+- [x] Two isolated 100-USDT paper wallets on one public MEXC native scanner
+  and shared rotating quote worker. Baseline vs baseline plus chart checks;
+  matching immutable risk and modeled execution settings.
+- [x] Separate win rates, trade counts, realized/net P&L, modeled fees,
+  drawdown, average trade and profit factor, positions and full persisted
+  journals; 15-minute equity sample history.
+- [x] Fixed seven-day window, explicit start/resume, saved deadline across
+  restarts, entry cancellation and valid-quote closure requests at end;
+  isolated local state and dashboard. No live orders.
+- [ ] Run actual week-long comparison on owner device, evaluate sample size
+  and gaps/downtime, add matched historical and longer out-of-sample tests.
+  Funding/liquidation, depth impact and real execution remain unvalidated.
+- [ ] Consider per-wallet alert routing and exportable comparison reports.

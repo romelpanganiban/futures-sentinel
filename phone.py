@@ -235,7 +235,7 @@ class PhoneBot:
             return 200,{"ok":True,"mode":"PAPER"}
 
 
-def make_server(bot, password, port=8080):
+def make_server(bot, password, port=8080, *, comparison=False):
     if len(password) < 16:
         raise ValueError("Choose at least 16 password characters.")
     expected = base64.b64encode(("owner:" + password).encode()).decode()
@@ -308,7 +308,7 @@ def make_server(bot, password, port=8080):
                 return
             if self.path == "/":
                 if self.authenticated():
-                    self.respond(200, (ROOT / "static" / "index.html").read_bytes(), "text/html; charset=utf-8")
+                    self.respond(200, (ROOT / "static" / ("compare.html" if comparison else "index.html")).read_bytes(), "text/html; charset=utf-8")
                 else:
                     self.login_page()
                 return
@@ -354,6 +354,9 @@ def make_server(bot, password, port=8080):
                 self.respond(403, {"error": "Action header required"})
                 return
             if self.path in ("/api/paper/accounts","/api/paper/select","/api/paper/risk","/api/paper/watchlist","/api/paper/close"):
+                if comparison:
+                    self.respond(404, {"error": "Regular paper accounts are separate from the comparison."})
+                    return
                 try:
                     length=int(self.headers.get("Content-Length","0"))
                     if not 0<length<=8192 or self.headers.get("Transfer-Encoding") or self.headers.get("Content-Type","").split(";")[0].strip()!="application/json":

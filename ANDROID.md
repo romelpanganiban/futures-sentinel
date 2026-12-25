@@ -317,3 +317,18 @@ python compare.py --run-id threeway1 --three-way --reward-risk 2 --telegram
 Open http://127.0.0.1:8081 on your phone and start all accounts once the market
 feed is healthy. Use the same run ID when restarting. Omit --telegram for
 testing without alerts. See README for the exact entry rules and limitations.
+
+### Flexible 5m FVG comparison on Termux
+
+Finish the existing seven-day experiment before starting this separate
+five-wallet paper experiment. Pull the updated code, then run:
+
+```sh
+python compare.py --run-id flex5m1 --flexible-smc --reward-risk 2 --telegram
+```
+
+Open http://127.0.0.1:8081, wait for healthy public market data, then start
+the accounts. The new D/E accounts test a closed 5m FVG retest with optional
+sweep/order-block evidence; A/B/C rules and historical run files are unchanged.
+Use the same run ID on restart. Omit --telegram if not configured. See README
+for the exact gates and paper-model limitations. No real orders.

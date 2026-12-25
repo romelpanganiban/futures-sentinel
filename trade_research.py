@@ -3,6 +3,7 @@ from copy import deepcopy
 from multi import aggregate
 
 GROUPS = ("FVG nearby", "Structure bias", "Target room", "Liquidity sweep", "Order block nearby")
+FLEX_GROUPS = ("5m FVG retest", "5m liquidity sweep", "5m order block nearby")
 # Existing chart check names are in fixed documented order.
 def entry_plan(symbol, row, mode, enhanced, extra, reward_risk, history=None):
     a=row["analysis"]
@@ -47,7 +48,7 @@ def breakdown(trades):
              for symbol in symbols]
     markets.sort(key=lambda x:(-x["trades"],x["label"]))
     conditions=[]
-    for name in GROUPS:
+    for name in (*GROUPS, *(name for name in FLEX_GROUPS if any(name in (t.get("entry_plan") or {}).get("flags",{}) for t in trades))):
         for label,value in (("Pass",True),("Fail",False),("Unknown",None)):
             rows=[t for t in trades if (t.get("entry_plan") or {}).get("flags",{}).get(name) is value]
             conditions.append({"label":name,"result":label,**stats(rows)})

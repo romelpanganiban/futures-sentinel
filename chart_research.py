@@ -15,8 +15,8 @@ FVG_MIN_ATR = .10
 FVG_NEAR_ATR = .50
 
 
-def market_structure(bars):
-    """Consume complete 15m bars chronologically. A swing can only be used
+def market_structure(bars, period=900):
+    """Consume complete bars chronologically. A swing can only be used
     after two right-hand bars have closed; a level breaks once on a close.
     CHoCH is an opposite confirmed break; BOS is a same-direction break.
     """
@@ -33,7 +33,7 @@ def market_structure(bars):
                     ("low", lows, lambda x,y:x<y)):
                 if all(comparison(pivot[key], other[key]) for other in peers):
                     levels.append({"price":pivot[key],"time":pivot["time"],
-                                   "confirmed":b["time"]+900})
+                                   "confirmed":b["time"]+period})
         if i==0:continue
         for side, levels in (("LONG", highs),("SHORT", lows)):
             if not levels:continue
@@ -46,14 +46,14 @@ def market_structure(bars):
             kind=("Initial break" if last_break is None else
                   "BOS" if last_break["side"]==side else "CHoCH")
             last_break={"side":side,"kind":kind,"level":level["price"],
-                        "time":b["time"]+900}
+                        "time":b["time"]+period}
     swings="NEUTRAL"
     if len(highs)>=2 and len(lows)>=2:
         dh=highs[-1]["price"]-highs[-2]["price"]
         dl=lows[-1]["price"]-lows[-2]["price"]
         swings="LONG" if dh>0 and dl>0 else "SHORT" if dh<0 and dl<0 else "NEUTRAL"
     recent=bool(last_break and bars and
-                0<=bars[-1]["time"]+900-last_break["time"]<=BREAK_MAX_BARS*900)
+                0<=bars[-1]["time"]+period-last_break["time"]<=BREAK_MAX_BARS*period)
     bias=last_break["side"] if recent else swings
     return {"bias":bias,"swing_trend":swings,"last_break":last_break,
             "highs":highs,"lows":lows}

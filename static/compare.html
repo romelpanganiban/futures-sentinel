@@ -8,7 +8,7 @@
 :root{color-scheme:dark;--bg:#0c1118;--panel:#141e29;--border:#2a3947;--text:#e9f0f7;--muted:#a3b3c3;--mint:#69e0b0;--blue:#80b6ff;--red:#fb939c;--amber:#f2cc89;font:15px/1.5 system-ui,sans-serif}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text)}main{width:min(1120px,100%);margin:auto;padding:24px 20px 44px}h1,h2,h3,p{margin:0}h1{font-size:clamp(22px,4vw,32px);letter-spacing:-.8px}h2{font-size:19px;letter-spacing:-.3px}h3{font-size:15px}.muted,small{color:var(--muted)}.positive{color:var(--mint)}.negative{color:var(--red)}.warning{color:var(--amber)}.badge{border:1px solid #826239;color:var(--amber);border-radius:999px;padding:5px 10px;font-size:12px;font-weight:700;white-space:nowrap}header,.topline{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header{margin-bottom:22px}header p{margin-top:3px}
 .panel{background:var(--panel);border:1px solid var(--border);border-radius:16px;padding:19px;margin-bottom:16px}.controls{display:flex;gap:9px;flex-wrap:wrap;margin:16px 0 10px}button{font:inherit;font-weight:650;border:1px solid var(--border);color:var(--text);background:#1c2a38;border-radius:9px;min-height:44px;padding:10px 15px;cursor:pointer}button.primary{background:var(--mint);color:#09271b}button:disabled{opacity:.42;cursor:not-allowed}.status{padding:11px 13px;border-radius:9px;background:#101923;margin-top:12px;overflow-wrap:anywhere}.message{min-height:24px;margin-top:7px;color:var(--amber)}.timer{font-size:25px;font-weight:700;font-variant-numeric:tabular-nums}.progress{height:8px;border-radius:4px;overflow:hidden;background:#283543;margin:12px 0}.progress div{height:100%;background:var(--mint);width:0%}.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:12px}.facts>div{padding:9px 0;border-bottom:1px solid var(--border)}.facts small{display:block;font-size:12px}.facts b{font-size:15px}
-.wallets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.wallet{border-top:3px solid var(--blue);margin-bottom:16px}.wallet.smc{border-top-color:var(--mint)}.wallet.hybrid{border-top-color:#c6a4ff}.wallets.three{grid-template-columns:repeat(3,minmax(0,1fr))}@media(max-width:950px){.wallets.three{grid-template-columns:1fr}}.wallet h2{font-size:19px}.state{font-size:12px;font-weight:650}.hero{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:19px 0}.hero>div{min-width:0}.hero small{display:block;font-size:13px}.value{font-size:clamp(25px,4vw,36px);font-weight:750;letter-spacing:-1px;font-variant-numeric:tabular-nums}.subvalue{font-size:13px}.wallet dl{display:grid;grid-template-columns:1fr 1fr;gap:9px 16px;margin:10px 0}.wallet dl div{padding:8px 0;border-bottom:1px solid var(--border)}dt{font-size:12px;color:var(--muted)}dd{margin:2px 0 0;font-weight:650;font-variant-numeric:tabular-nums}.position{margin:14px 0 0;padding:11px;border:1px solid var(--border);border-radius:9px;background:#101923}.position p{font-size:13px;margin:5px 0;overflow-wrap:anywhere}.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;text-align:left;white-space:nowrap;font-variant-numeric:tabular-nums;font-size:13px}td,th{padding:9px 8px;border-bottom:1px solid var(--border)}th{color:var(--muted);font-weight:600}td:first-child,th:first-child{padding-left:0}tbody tr:last-child td{border-bottom:0}.journal h3{margin:18px 0 8px}.journal .empty{padding:12px 0;color:var(--muted)}.legend{display:flex;gap:20px;flex-wrap:wrap;color:var(--muted);font-size:13px}.swatch{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px}.chart{display:block;width:100%;height:220px;margin-top:12px}details{margin-top:10px}summary{cursor:pointer;font-size:13px;color:var(--muted)}.event{color:var(--muted);font-size:12px;padding:5px 0;overflow-wrap:anywhere}@media(max-width:650px){main{padding:15px 12px 30px}.wallets{grid-template-columns:1fr;gap:0}.panel{padding:15px}.hero{gap:10px}.controls button{flex:1 1 130px}.chart{height:180px}}
+.wallets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.wallet{border-top:3px solid var(--blue);margin-bottom:16px}.wallet.smc{border-top-color:var(--mint)}.wallet.hybrid{border-top-color:#c6a4ff}.wallet.flex_smc{border-top-color:#f2cc89}.wallet.flex_hybrid{border-top-color:#f0a1ca}.wallets.three{grid-template-columns:repeat(3,minmax(0,1fr))}@media(max-width:950px){.wallets.three{grid-template-columns:1fr}}.wallet h2{font-size:19px}.state{font-size:12px;font-weight:650}.hero{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:19px 0}.hero>div{min-width:0}.hero small{display:block;font-size:13px}.value{font-size:clamp(25px,4vw,36px);font-weight:750;letter-spacing:-1px;font-variant-numeric:tabular-nums}.subvalue{font-size:13px}.wallet dl{display:grid;grid-template-columns:1fr 1fr;gap:9px 16px;margin:10px 0}.wallet dl div{padding:8px 0;border-bottom:1px solid var(--border)}dt{font-size:12px;color:var(--muted)}dd{margin:2px 0 0;font-weight:650;font-variant-numeric:tabular-nums}.position{margin:14px 0 0;padding:11px;border:1px solid var(--border);border-radius:9px;background:#101923}.position p{font-size:13px;margin:5px 0;overflow-wrap:anywhere}.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;text-align:left;white-space:nowrap;font-variant-numeric:tabular-nums;font-size:13px}td,th{padding:9px 8px;border-bottom:1px solid var(--border)}th{color:var(--muted);font-weight:600}td:first-child,th:first-child{padding-left:0}tbody tr:last-child td{border-bottom:0}.journal h3{margin:18px 0 8px}.journal .empty{padding:12px 0;color:var(--muted)}.legend{display:flex;gap:20px;flex-wrap:wrap;color:var(--muted);font-size:13px}.swatch{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px}.chart{display:block;width:100%;height:220px;margin-top:12px}details{margin-top:10px}summary{cursor:pointer;font-size:13px;color:var(--muted)}.event{color:var(--muted);font-size:12px;padding:5px 0;overflow-wrap:anywhere}@media(max-width:650px){main{padding:15px 12px 30px}.wallets{grid-template-columns:1fr;gap:0}.panel{padding:15px}.hero{gap:10px}.controls button{flex:1 1 130px}.chart{height:180px}}
 select{font:inherit;background:#101923;color:var(--text);border:1px solid var(--border);border-radius:9px;padding:10px;min-height:44px;max-width:100%}.technical-chart{width:100%;height:340px;display:block;margin:15px 0 8px}.plan-flags{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}.flag{font-size:12px;padding:4px 7px;border:1px solid var(--border);border-radius:7px}.flag.positive{border-color:#326b58}.flag.negative{border-color:#78464d}.breakdown-title{margin-top:12px}.plan-row{padding:10px 0;border-bottom:1px solid var(--border)}.plan-row:last-child{border:none}.chart-control{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.subsection{margin-top:18px}@media(max-width:650px){.technical-chart{height:270px}.chart-control select{width:100%}}
 </style>
 </head>
@@ -51,8 +51,8 @@ const signed=n=>n==null?'—':(n>0?'+':'')+money(n);
 const percent=n=>n==null?'—':Number(n).toFixed(1)+'%';
 const price=n=>n==null?'—':Number(n).toLocaleString('en-US',{maximumFractionDigits:8});
 const date=t=>!t?'—':new Date(t*1000).toLocaleString();
-const accountLetter=id=>({baseline:'A',smc:'B',hybrid:'C'}[id]||id);
-const accountColor=id=>({baseline:'#80b6ff',smc:'#69e0b0',hybrid:'#c6a4ff'}[id]||'#a3b3c3');
+const accountLetter=id=>({baseline:'A',smc:'B',hybrid:'C',flex_smc:'D',flex_hybrid:'E'}[id]||id);
+const accountColor=id=>({baseline:'#80b6ff',smc:'#69e0b0',hybrid:'#c6a4ff',flex_smc:'#f2cc89',flex_hybrid:'#f0a1ca'}[id]||'#a3b3c3');
 const hue=n=>n>0?'positive':n<0?'negative':'';
 let last=null,busy=false,marketChart=null,marketKey='',marketRequest=0,archivedChart=false;
 function node(tag,content,cls){const e=document.createElement(tag);if(content!=null)e.textContent=content;if(cls)e.className=cls;return e;}
@@ -60,7 +60,7 @@ function facts(host,rows){host.replaceChildren();for(const [label,value] of rows
 function renderWallet(w){
   const card=node('section',null,'panel wallet '+w.id);
   const header=node('div',null,'topline');
-  const name=node('div');name.append(node('small',accountLetter(w.id)+' · '+(w.checks||(w.id==='baseline'?9:12))+' checks'),node('h2',w.name));
+  const name=node('div');name.append(node('small',accountLetter(w.id)+' · '+(w.checks||(w.id==='baseline'?9:12))+' checks'+(w.supporting_checks?' + '+w.supporting_checks+' optional':'')),node('h2',w.name));
   const state=w.halted?'Equity floor locked':w.position?.exit_requested?'Exit requested':w.daily_blocked?'Daily loss limit':w.paused?'Paused':'Enabled';
   header.append(name,node('span',state,'state '+(w.halted||w.daily_blocked?'warning':w.paused?'muted':'positive')));card.append(header);
   const hero=node('div',null,'hero');
@@ -68,7 +68,7 @@ function renderWallet(w){
   const win=node('div');win.append(node('small','Closed-trade win rate'),node('div',percent(w.win_rate),'value'),node('div',w.wins+' W / '+w.losses+' L / '+w.breakeven+' BE','subvalue muted'));
   hero.append(equity,win);card.append(hero);
   const dl=node('dl');
-  for(const [k,v] of [['Closed trades',String(w.trade_count)+(last?.wallets.length===3?' / 100 research target':'')],['Realized net P&L',signed(w.realized_pnl)],['Maximum drawdown',percent(w.max_drawdown)],['Fees paid (modeled)',money(w.fees)],['Average closed P&L',signed(w.avg_trade)],['Profit factor',w.profit_factor==null?'—':w.profit_factor.toFixed(2)]]){
+  for(const [k,v] of [['Closed trades',String(w.trade_count)+(last?.wallets.length>=3?' / 100 research target':'')],['Realized net P&L',signed(w.realized_pnl)],['Maximum drawdown',percent(w.max_drawdown)],['Fees paid (modeled)',money(w.fees)],['Average closed P&L',signed(w.avg_trade)],['Profit factor',w.profit_factor==null?'—':w.profit_factor.toFixed(2)]]){
     const d=node('div');d.append(node('dt',k),node('dd',v));dl.append(d);
   }
   card.append(dl);
@@ -122,7 +122,7 @@ async function loadPlanChart(account,plan){
 }
 function planFlags(plan){
   const box=node('div',null,'plan-flags');
-  for(const [k,v] of Object.entries(plan.flags||{}))box.append(node('span',k+': '+(v===true?'Pass':v===false?'Fail':'Unknown'),'flag '+(v===true?'positive':v===false?'negative':'muted')));
+  for(const [k,v] of Object.entries(plan.flags||{}))box.append(node('span',k+(plan.variant==='flexible-v1'&&['5m liquidity sweep','5m order block nearby'].includes(k)?' (optional)':'')+': '+(v===true?'Pass':v===false?'Fail':'Unknown'),'flag '+(v===true?'positive':v===false?'negative':'muted')));
   return box;
 }
 function statsTable(rows,conditions=false){
@@ -163,13 +163,13 @@ function render(s){
   el('pause').disabled=busy||stopped||!started||s.wallets.every(w=>w.paused&&!w.pending);
   el('finish').disabled=busy||!started||stopped;
   text('feed-status',s.data_error||(done?'Run complete · no new market requests':'Shared market data healthy · simulated trades only'));el('feed-status').className='status '+(s.data_error?'warning':'positive');
-  const c=s.scan.chart_counts||{},three=s.wallets.length===3;
-  facts(el('scan-stats'),[['Eligible perpetuals',String(s.scan.eligible)],['History loaded',String(s.scan.warmed)],['Current candles',String(s.scan.current)],['Quote checks',String(s.scan.quote_checks)],['A signals this session',String((c.baseline_long||0)+(c.baseline_short||0))],['B signals this session',String(three?s.scan.standalone_signals||0:x.smc_variant==='enhanced'?s.scan.enhanced_signals||0:(c.smc_long||0)+(c.smc_short||0))],[three?'C hybrid signals this session':'Enhanced SMC signals',String(three?s.scan.hybrid_signals||0:s.scan.enhanced_signals||0)]]);
+  const c=s.scan.chart_counts||{},three=s.wallets.length>=3,five=s.wallets.length===5;
+  facts(el('scan-stats'),[['Eligible perpetuals',String(s.scan.eligible)],['History loaded',String(s.scan.warmed)],['Current candles',String(s.scan.current)],['Quote checks',String(s.scan.quote_checks)],['A signals this session',String((c.baseline_long||0)+(c.baseline_short||0))],['B signals this session',String(three?s.scan.standalone_signals||0:x.smc_variant==='enhanced'?s.scan.enhanced_signals||0:(c.smc_long||0)+(c.smc_short||0))],[three?'C hybrid signals this session':'Enhanced SMC signals',String(three?s.scan.hybrid_signals||0:s.scan.enhanced_signals||0)],...(five?[['D flexible SMC signals',String(s.scan.flex_smc_signals||0)],['E flexible hybrid signals',String(s.scan.flex_hybrid_signals||0)]]:[])]);
   const a=s.alerts||{};facts(el('telegram-facts'),[['Status',a.enabled?(a.blocked?'Blocked · check setup':'Enabled'):'Off'],['Sent this session',String(a.sent||0)],['Queued',String(a.queued||0)],['Dropped',String(a.dropped||0)]]);
   text('telegram-note',a.error|| (a.enabled?'Private outbound notifications for each test wallet.':'Enable using --telegram at local startup.'));
-  text('variant-note',three?'B requires structure, FVG, target room, sweep, order block and 5m directional close. C also requires the RSI / EMA baseline.':x.smc_variant==='enhanced'?'Enhanced B requires liquidity sweep AND nearby active order block, plus the original 12 checks.':'Classic B stays at 12 checks. Liquidity sweep and order block are shadow observations for both accounts.');
+  text('variant-note',five?'D: 15m structure and target room, closed 5m FVG retest and directional close; 5m sweep and order block support only. E also requires A. B and C retain the strict rules.':three?'B requires structure, FVG, target room, sweep, order block and 5m directional close. C also requires the RSI / EMA baseline.':x.smc_variant==='enhanced'?'Enhanced B requires liquidity sweep AND nearby active order block, plus the original 12 checks.':'Classic B stays at 12 checks. Liquidity sweep and order block are shadow observations for both accounts.');
   updateMarket(s);
-  text('strategy-note',three?'All three use the same risk and market feed. B trades price-action checks without EMA/RSI entry gates; C requires A and B to agree on direction. An initial week or even 100 trades does not prove future profitability. Compare costs, net P&L and drawdown.':'B uses every A condition plus confirmed market structure, active FVG proximity and room to the target. Enhanced B also requires sweep and order block. Compare costs, net P&L and drawdown, not win rate alone.');
+  text('strategy-note',five?'Five paper wallets share the same feed, risk, start and deadline. D/E test more flexible 5m admission against the unchanged A/B/C rules. Compare net P&L, costs, drawdown and sample size; more trades do not prove better results.':three?'All three use the same risk and market feed. B trades price-action checks without EMA/RSI entry gates; C requires A and B to agree on direction. An initial week or even 100 trades does not prove future profitability. Compare costs, net P&L and drawdown.':'B uses every A condition plus confirmed market structure, active FVG proximity and room to the target. Enhanced B also requires sweep and order block. Compare costs, net P&L and drawdown, not win rate alone.');
   const legend=el('equity-legend');legend.replaceChildren(...s.wallets.map(w=>{const item=node('span'),swatch=node('i',null,'swatch');swatch.style.background=accountColor(w.id);item.append(swatch,node('span',accountLetter(w.id)+' · '+w.name));return item;}));
   const host=el('wallets');host.className='wallets'+(three?' three':'');const expanded=Array.from(host.querySelectorAll('details')).map(d=>d.open);host.replaceChildren(...s.wallets.map(renderWallet));Array.from(host.querySelectorAll('details')).forEach((d,i)=>d.open=!!expanded[i]);draw(s);
   const r=s.rules;facts(el('risk'),[['Starting funds per wallet',money(r.starting_balance)],['Equity floor',money(r.equity_floor)],['Reward : risk',r.reward_risk+':1'],['Leverage',r.leverage+'×'],['Risk per trade',percent(100*r.risk_fraction)],['Daily loss cap',percent(100*r.daily_loss_fraction)],['Maximum margin',percent(100*r.margin_fraction)],['Simultaneous positions',r.max_positions+' per wallet'],['Modeled taker fee',(100*r.fee).toFixed(3)+'% / side']]);
@@ -193,28 +193,32 @@ function drawMarket(data){
   canvas.width=Math.floor(rect.width*dpr);canvas.height=Math.floor(rect.height*dpr);
   const ctx=canvas.getContext('2d');ctx.scale(dpr,dpr);
   const bars=data?.candles||[],w=rect.width,h=rect.height,pad=75,right=w-8,top=16,bottom=h-28;
-  if(!bars.length){ctx.fillStyle='#a3b3c3';ctx.font='13px system-ui';ctx.fillText('Waiting for completed 15m candles',12,35);return;}
-  const zones=[],lines=[],marks=[];
+  if(!bars.length){ctx.fillStyle='#a3b3c3';ctx.font='13px system-ui';ctx.fillText('Waiting for completed candles',12,35);return;}
+  const period=data.bar_seconds||900,zones=[],lines=[],marks=[];
   for(const side of ['long','short']){
     const gap=data.chart?.gaps?.[side],block=data.extra?.blocks?.[side],sweep=data.extra?.sweeps?.[side];
-    if(gap)zones.push({...gap,color:side==='long'?'#69e0b0':'#fb939c',label:side.toUpperCase()+' FVG'});
-    if(block)zones.push({...block,color:'#f2cc89',label:side.toUpperCase()+' OB'});
-    if(sweep)marks.push({...sweep,label:side.toUpperCase()+' sweep'});
+    if(gap)zones.push({...gap,color:side==='long'?'#69e0b0':'#fb939c',label:side.toUpperCase()+(period===300?' 15m FVG':' FVG')});
+    if(block)zones.push({...block,color:'#f2cc89',label:side.toUpperCase()+(period===300?' 15m OB':' OB')});
+    if(sweep)marks.push({...sweep,offset:450,label:side.toUpperCase()+(period===300?' 15m sweep':' sweep')});
+    const fg=data.flexible?.gaps?.[side],fb=data.flexible?.blocks?.[side],fs=data.flexible?.sweeps?.[side];
+    if(fg)zones.push({...fg,color:'#80b6ff',label:side.toUpperCase()+' 5m FVG retest'});
+    if(fb)zones.push({...fb,color:'#f0a1ca',label:side.toUpperCase()+' 5m OB'});
+    if(fs)marks.push({...fs,offset:150,label:side.toUpperCase()+' 5m sweep'});
   }
   for(const [k,label] of [['support','Support'],['resistance','Resistance']])if(data.chart?.[k]!=null)lines.push({value:data.chart[k],label,color:'#80b6ff'});
   for(const p of data.positions||[])for(const [k,label,color] of [['entry','Entry','#80b6ff'],['stop','SL','#fb939c'],['target','TP','#69e0b0'],['exit','Exit','#a3b3c3']])if(p[k]!=null)lines.push({value:p[k],label:accountLetter(p.account)+' '+label,color});
   const values=bars.flatMap(b=>[b.high,b.low]).concat(zones.flatMap(z=>[z.lower,z.upper]),lines.map(l=>l.value),marks.map(m=>m.extreme)).filter(Number.isFinite);
   const lo=Math.min(...values),hi=Math.max(...values),span=Math.max(hi-lo,hi*.001,1e-12),min=lo-span*.06,max=hi+span*.06;
-  const start=bars[0].time,end=bars.at(-1).time+900;
+  const start=bars[0].time,end=bars.at(-1).time+period;
   const x=t=>pad+(t-start)/(end-start)*(right-pad-34),y=v=>bottom-(v-min)/(max-min)*(bottom-top);
   const labelPrice=v=>Number(v).toLocaleString('en-US',{maximumSignificantDigits:7});
   ctx.font='10px system-ui';ctx.fillStyle='#a3b3c3';ctx.strokeStyle='#2a3947';
   for(let i=0;i<=4;i++){const v=max-(max-min)*i/4,yy=y(v);ctx.beginPath();ctx.moveTo(pad,yy);ctx.lineTo(right,yy);ctx.stroke();ctx.fillText(labelPrice(v),1,yy+3);}
   for(const z of zones){const left=Math.max(pad,Math.min(right,x(z.formed))),yy=y(z.upper),hh=Math.max(1,y(z.lower)-yy);ctx.globalAlpha=.15;ctx.fillStyle=z.color;ctx.fillRect(left,yy,right-left,hh);ctx.globalAlpha=1;ctx.strokeStyle=z.color;ctx.strokeRect(left,yy,right-left,hh);ctx.fillStyle=z.color;ctx.fillText(z.label,Math.min(left+3,right-79),Math.max(top+10,yy+11));}
   const width=Math.max(2,Math.min(11,(right-pad)/(bars.length+1)*.62));
-  for(const b of bars){const xx=x(b.time+450),color=b.close>=b.open?'#69e0b0':'#fb939c';ctx.strokeStyle=color;ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(xx,y(b.high));ctx.lineTo(xx,y(b.low));ctx.stroke();ctx.fillRect(xx-width/2,Math.min(y(b.open),y(b.close)),width,Math.max(1,Math.abs(y(b.open)-y(b.close))));}
+  for(const b of bars){const xx=x(b.time+period/2),color=b.close>=b.open?'#69e0b0':'#fb939c';ctx.strokeStyle=color;ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(xx,y(b.high));ctx.lineTo(xx,y(b.low));ctx.stroke();ctx.fillRect(xx-width/2,Math.min(y(b.open),y(b.close)),width,Math.max(1,Math.abs(y(b.open)-y(b.close))));}
   ctx.setLineDash([4,4]);for(const l of lines){const yy=y(l.value);ctx.strokeStyle=l.color;ctx.beginPath();ctx.moveTo(pad,yy);ctx.lineTo(right,yy);ctx.stroke();ctx.fillStyle=l.color;ctx.fillText(l.label,pad+3,yy-3);}ctx.setLineDash([]);
-  for(const m of marks){const xx=x(m.time+450),yy=y(m.extreme);if(xx<pad||xx>right)continue;ctx.fillStyle='#80b6ff';ctx.beginPath();ctx.arc(xx,yy,4,0,Math.PI*2);ctx.fill();ctx.fillText(m.label,Math.min(xx+5,right-67),yy-5);}
+  for(const m of marks){const xx=x(m.time+(m.offset||period/2)),yy=y(m.extreme);if(xx<pad||xx>right)continue;ctx.fillStyle='#80b6ff';ctx.beginPath();ctx.arc(xx,yy,4,0,Math.PI*2);ctx.fill();ctx.fillText(m.label,Math.min(xx+5,right-67),yy-5);}
   ctx.fillStyle='#a3b3c3';ctx.fillText(new Date(start*1000).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}),pad,h-5);
   const stamp=new Date(end*1000).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});ctx.fillText(stamp,right-ctx.measureText(stamp).width,h-5);
 }
@@ -227,9 +231,14 @@ async function loadMarketChart(){
 }
 function renderMarketChart(c){
     marketChart=c;drawMarket(c);
-    text('market-chart-status',c.symbol+' · '+(c.archived?'Saved entry snapshot '+date(c.signal_time)+(c.outcome==null?'':' · Result '+signed(c.outcome)):c.fresh?'Fresh completed candles':'Awaiting fresh analysis / cached data')+' · '+c.candles.length+' bars');
+    text('market-chart-status',c.symbol+' · '+(c.archived?'Saved entry snapshot '+date(c.signal_time)+(c.outcome==null?'':' · Result '+signed(c.outcome)):c.fresh?'Fresh completed candles':'Awaiting fresh analysis / cached data')+' · '+c.candles.length+' bars'+(c.bar_seconds===300?' · 5m':''));
     const zone=z=>z?price(z.lower)+' – '+price(z.upper)+(z.near?' · near':' · distant'):'None';
-    facts(el('market-chart-facts'),[['Baseline signal',c.chart?.baseline_signal||'Waiting'],['Classic SMC',c.chart?.experimental_signal||'Waiting'],['Enhanced SMC',c.enhanced_signal],...(last?.wallets.length===3&&!c.archived?[['Standalone SMC',c.standalone_signal||'HOLD'],['Hybrid',c.hybrid_signal||'HOLD']]:[]),['15m structure',c.chart?.structure?.bias||'—'],['Bullish FVG',zone(c.chart?.gaps?.long)],['Bearish FVG',zone(c.chart?.gaps?.short)],['Bullish sweep',c.extra?.sweeps?.long?price(c.extra.sweeps.long.level):'None'],['Bearish sweep',c.extra?.sweeps?.short?price(c.extra.sweeps.short.level):'None'],['Bullish order block',zone(c.extra?.blocks?.long)],['Bearish order block',zone(c.extra?.blocks?.short)],['Support',price(c.chart?.support)],['Resistance',price(c.chart?.resistance)]]);
+    facts(el('market-chart-facts'),[['Baseline signal',c.chart?.baseline_signal||'Waiting'],['Classic SMC',c.chart?.experimental_signal||'Waiting'],['Enhanced SMC',c.enhanced_signal],...(last?.wallets.length>=3&&!c.archived?[['Standalone SMC',c.standalone_signal||'HOLD'],['Hybrid',c.hybrid_signal||'HOLD']]:[]),['15m structure',c.chart?.structure?.bias||'—'],['Bullish FVG',zone(c.chart?.gaps?.long)],['Bearish FVG',zone(c.chart?.gaps?.short)],['Bullish sweep',c.extra?.sweeps?.long?price(c.extra.sweeps.long.level):'None'],['Bearish sweep',c.extra?.sweeps?.short?price(c.extra.sweeps.short.level):'None'],['Bullish order block',zone(c.extra?.blocks?.long)],['Bearish order block',zone(c.extra?.blocks?.short)],['Support',price(c.chart?.support)],['Resistance',price(c.chart?.resistance)],...(c.flexible?[
+      ['Flexible SMC',c.flexible.signal||'HOLD'],...(!c.archived?[['Flexible hybrid',c.flex_hybrid_signal||'HOLD']]:[]),
+      ['Bullish 5m FVG retest',zone(c.flexible.gaps?.long)],['Bearish 5m FVG retest',zone(c.flexible.gaps?.short)],
+      ...(c.flexible.checks||[]).map(k=>[k.name,'Long '+(k.long?'Pass':'Fail')+' · Short '+(k.short?'Pass':'Fail')]),
+      ...(c.flexible.supporting||[]).map(k=>[k.name+' (optional)','Long '+(k.long?'Pass':'Fail')+' · Short '+(k.short?'Pass':'Fail')])
+    ]:[])]);
 }
 async function refresh(){
   try{const response=await fetch('/api/status',{cache:'no-store'});if(response.status===401){location.href='/';return;}if(!response.ok)throw Error('HTTP '+response.status);render(await response.json());}

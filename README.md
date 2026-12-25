@@ -848,3 +848,40 @@ The seven-day run is an initial experiment; 100 closed trades per strategy
 is a research target, not a guaranteed number of trades or a proof of return.
 Dashboard curves, entry plans, trade breakdowns and private Telegram summaries
 remain separate for A, B and C. No exchange credentials or real orders.
+
+### Flexible 5-minute FVG comparison (new five-wallet run)
+
+After the current experiment finishes, use a new run ID:
+
+```sh
+python compare.py --run-id flex5m1 --flexible-smc --reward-risk 2 --telegram
+```
+
+A, B and C are the same strategies as the three-way comparison. D and E each
+start with their own 100 virtual USDT and run alongside A/B/C under the same
+market feed, seven-day deadline and fixed risk settings. No existing run is
+modified. Do not mix --flexible-smc with --three-way or --enhanced-smc.
+Use the same run ID to resume. If another run is on port 8081, finish it first
+or use a separate port; running two comparisons increases data requests.
+
+* D: four required conditions: confirmed 15m structure, 15m opposing-level
+  target room, a completed 5m FVG retest/rejection and directional close
+  (above both open and prior close for long, below both for short).
+* E: all four D conditions and the nine A conditions in the same direction.
+* A 5m FVG is a three-candle wick gap of at least 0.10 times the last 14
+  completed 5m true ranges' mean, formed within the preceding 24 bars.
+  The latest closed candle must retest it from the trend side and close back
+  beyond the near edge, within 0.50 times that volatility measure.
+  A full fill through the far edge invalidates it. The modeled executable
+  quote (including slippage) must also remain in that entry range with
+  sufficient 15m target room.
+* A closed 5m liquidity sweep and nearby active 5m order block are supporting
+  observations, not required gates for D/E. They are stored with entry plans
+  and closed-trade outcomes, alongside the original 15m observations.
+
+D/E have fresh completed 5m charts and archived entry charts, separate win
+rates, net P&L, drawdown, modeled costs and optional Telegram notices. All
+five wallets still use 2x paper leverage, 1% risk budget, 80 USDT floor and
+one position per wallet, with identical ATR-based stops and targets.
+No real orders, funding or liquidation simulation. These rules are research
+heuristics, not evidence of profitability; more signals can also mean losses.

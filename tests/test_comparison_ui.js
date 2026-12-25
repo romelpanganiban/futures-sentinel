@@ -85,5 +85,19 @@ function allText(n){return [n.textContent,...n.children.map(allText)].join(' ');
   assert.match(allText(nodes['equity-legend']),/C · Hybrid/);
   assert.match(allText(nodes['scan-stats']),/C hybrid signals this session 2/);
   assert.match(nodes['variant-note'].textContent,/C also requires/);
+  state.wallets.push({...base,id:'flex_smc',name:'Flexible SMC / 5m FVG',checks:4,supporting_checks:2},
+    {...base,id:'flex_hybrid',name:'Flexible Hybrid / 5m FVG',checks:13,supporting_checks:2});
+  state.experiment.smc_variant='flexible-v1';state.scan.flex_smc_signals=8;state.scan.flex_hybrid_signals=3;
+  vm.runInContext('render(fixture)',ctx);
+  assert.equal(nodes.wallets.children.length,5);
+  assert.match(allText(nodes.wallets.children[3]),/D · 4 checks \+ 2 optional/);
+  assert.match(allText(nodes.wallets.children[4]),/E · 13 checks \+ 2 optional/);
+  assert.match(allText(nodes['scan-stats']),/D flexible SMC signals 8/);
+  assert.match(allText(nodes['scan-stats']),/E flexible hybrid signals 3/);
+  ctx.chartFixture={...ctx.chartFixture,bar_seconds:300,flexible:{signal:'LONG',gaps:{long:{lower:.9,upper:1,formed:100,near:true}},
+    checks:[{name:'5m FVG retest',long:true,short:false}],supporting:[{name:'5m liquidity sweep',long:false,short:false}]}};
+  vm.runInContext('renderMarketChart(chartFixture)',ctx);
+  assert.ok(labels.includes('LONG 5m FVG retest'));
+  assert.match(allText(nodes['market-chart-facts']),/5m liquidity sweep \(optional\)/);
   console.log('Comparison UI harness passed: independent win rates, zero-trade placeholder, pause/resume requests, finish confirmation and final lock.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

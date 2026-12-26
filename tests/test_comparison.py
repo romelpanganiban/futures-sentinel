@@ -8,6 +8,9 @@ import unittest
 from dataclasses import asdict
 from pathlib import Path
 from unittest.mock import patch
+from urllib.error import HTTPError, URLError
+import socket
+import ssl
 
 from compare import PaperComparison, WEEK
 from engine import Candle
@@ -270,6 +273,161 @@ class ComparisonTests(unittest.TestCase):
             code,result=self.run.control_result("resume")
         self.assertEqual(code,503)
         self.assertNotIn("secret path",result["error"])
+        self.assertTrue(self.a.s["paused"] and self.b.s["paused"])
+
+    def recover_data(self):
+        # Network scanner must perform a new validated request; cached rows
+        # alone must never make recovery pass.
+        self.now+=1
+        self.run.tick()
+        for _ in range(4):
+            self.advance_quote(2)
+
+    def disrupt_quote(self,exc):
+        with patch.object(self.market,"quote",side_effect=exc):
+            self.r._poll_once()
+
+    def test_five_wallet_reconnect_keeps_paused_and_halted_wallets_locked(self):
+        self.run=PaperComparison(Path(self.tmp.name)/"flex.json",market=self.market,clock=self.clock,flexible=True)
+        self.r=self.run.runner
+        self.a,self.b,*_=self.run.engines.values()
+        self.start()
+        end=self.run.meta["ends_at"]
+        self.b.pause(True)
+        self.run.engines["hybrid"].halt_account(int(self.now))
+        self.run.engines["flex_hybrid"].s["day_pnl"]=-3.1
+        self.row(SYMS[0],False)
+        self.r._candidate(self.a,self.now)
+        self.assertIsNotNone(self.a.s["pending"])
+        self.disrupt_quote(URLError(socket.gaierror(-3,"temporary DNS error")))
+        self.assertTrue(self.run.status()["recovery"]["pending"])
+        self.assertTrue(all(w.s["paused"] and not w.s["pending"] for w in self.run.engines.values()))
+        for _ in range(4):
+            self.advance_quote(2)
+        self.assertTrue(self.r.recovery) # quotes alone are not enough
+        self.recover_data()
+        self.assertIsNone(self.r.recovery)
+        self.assertFalse(self.a.s["paused"])
+        self.assertFalse(self.run.engines["flex_smc"].s["paused"])
+        self.assertTrue(self.b.s["paused"])
+        self.assertTrue(self.run.engines["hybrid"].s["paused"])
+        self.assertTrue(self.run.engines["flex_hybrid"].s["paused"])
+        self.assertTrue(all(not w.s["position"] and not w.s["pending"] for w in self.run.engines.values()))
+        self.assertTrue(all(not row["fresh"] for row in self.r.rows.values()))
+        self.assertEqual(self.run.meta["ends_at"],end)
+
+    def test_held_position_reconnect_still_observes_exit_and_continues(self):
+        self.start()
+        self.row(SYMS[0]);self.r._candidate(self.a,self.now);self.advance_quote()
+        self.assertIsNotNone(self.a.s["position"])
+        target=self.a.s["position"]["target"]
+        self.disrupt_quote(TimeoutError())
+        self.assertIsNotNone(self.a.s["position"])
+        self.assertEqual(len(self.a.s["trades"]),0)
+        self.market.books[SYMS[0]]=book(self.now+1,target+.01,target+.02)
+        self.advance_quote()
+        self.assertEqual(len(self.a.s["trades"]),1)
+        self.assertIsNone(self.a.s["position"])
+        self.market.books.clear()
+        self.recover_data()
+        self.assertFalse(self.a.s["paused"])
+        self.assertFalse(self.b.s["paused"])
+
+    def test_quote_rate_limit_respects_backoff_and_then_recovers(self):
+        self.start()
+        self.disrupt_quote(HTTPError("https://example.invalid",429,"limit",None,None))
+        self.assertTrue(self.r.recovery)
+        n=self.r.quote_checks
+        self.advance_quote(30)
+        self.assertEqual(self.r.quote_checks,n)
+        self.advance_quote(31)
+        self.recover_data()
+        self.assertFalse(self.a.s["paused"])
+        self.assertFalse(self.b.s["paused"])
+
+    def test_scanner_network_fault_recovers_after_catalog_and_quotes(self):
+        self.start()
+        with patch.object(self.market,"catalog",side_effect=URLError(ConnectionResetError())):
+            self.run.tick()
+        self.assertTrue(self.r.recovery)
+        self.now+=61
+        self.recover_data()
+        self.assertIsNone(self.r.recovery)
+        self.assertFalse(self.a.s["paused"])
+
+    def test_duplicate_quotes_cannot_count_toward_recovery(self):
+        self.start()
+        self.disrupt_quote(TimeoutError())
+        self.now+=1
+        self.run.tick()
+        self.market.books[SYMS[0]]=book(self.now,102.2,102.21)
+        self.r._poll_once()
+        self.r._poll_once()
+        self.r._poll_once()
+        self.assertEqual(self.r.recovery["samples"],1)
+        self.assertTrue(self.a.s["paused"])
+        self.market.books.clear()
+        self.advance_quote(2)
+        self.advance_quote(2)
+        self.assertFalse(self.a.s["paused"])
+
+    def test_restart_during_outage_does_not_automatically_enable(self):
+        self.start()
+        self.disrupt_quote(TimeoutError())
+        end=self.run.meta["ends_at"]
+        restored=PaperComparison(self.path,market=self.market,clock=self.clock)
+        self.assertIsNone(restored.runner.recovery)
+        self.assertEqual(restored.meta["ends_at"],end)
+        self.assertTrue(all(w.s["paused"] for w in restored.engines.values()))
+
+    def test_recovery_does_not_override_insufficient_exit_liquidity(self):
+        self.start()
+        self.row(SYMS[0]);self.r._candidate(self.a,self.now);self.advance_quote()
+        target=self.a.s["position"]["target"]
+        self.disrupt_quote(TimeoutError())
+        self.market.books[SYMS[0]]=book(self.now+1,target+.01,target+.02,size=1)
+        self.advance_quote()
+        self.assertIsNotNone(self.a.s["position"]["exit_requested"])
+        self.assertTrue(self.a.s["paused"])
+        self.market.books[SYMS[0]]=book(self.now+1,target+.01,target+.02)
+        self.advance_quote()
+        self.assertIsNone(self.a.s["position"])
+        self.assertTrue(self.a.s["paused"])
+        self.assertTrue(self.b.s["paused"])
+
+    def test_manual_pause_cancels_pending_recovery(self):
+        self.start()
+        self.disrupt_quote(TimeoutError())
+        self.assertTrue(self.r.recovery)
+        self.assertEqual(self.run.control_result("pause")[0],200)
+        self.recover_data()
+        self.assertIsNone(self.r.recovery)
+        self.assertTrue(self.a.s["paused"] and self.b.s["paused"])
+
+    def test_access_denial_tls_invalid_response_cancel_recovery(self):
+        for exc in (HTTPError("https://example.invalid",403,"denied",None,None),
+                    URLError(ssl.SSLCertVerificationError("TLS")),ValueError("bad data")):
+            with self.subTest(exc=type(exc).__name__):
+                if self.run.meta["started_at"] is None:self.start()
+                else:
+                    self.ready()
+                    self.assertEqual(self.run.control_result("resume")[0],200)
+                self.disrupt_quote(TimeoutError())
+                self.assertTrue(self.r.recovery)
+                self.disrupt_quote(exc)
+                self.assertIsNone(self.r.recovery)
+                self.now+=61
+                self.recover_data()
+                self.assertTrue(self.a.s["paused"] and self.b.s["paused"])
+
+    def test_reconnect_never_extends_deadline_or_resumes_completed_run(self):
+        self.start()
+        self.disrupt_quote(TimeoutError())
+        end=self.run.meta["ends_at"]
+        self.now=end
+        self.r._poll_once()
+        self.assertIsNone(self.r.recovery)
+        self.assertEqual(self.run.meta["completed_at"],end)
         self.assertTrue(self.a.s["paused"] and self.b.s["paused"])
 
     def test_authenticated_comparison_dashboard_uses_separate_api(self):

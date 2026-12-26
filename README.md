@@ -707,8 +707,9 @@ symbol, the quote worker obtains one snapshot and delivers it to both. Different
 symbols get rotating order-book snapshots, not simultaneous exchange fills.
 Displayed liquidity is modeled independently for counterfactual accounts.
 One wallet's occupied position or equity floor cannot spend or halt the other
-wallet; shared data faults pause new entries in both, with explicit resume
-after healthy data. AI review is not used in comparison mode; optional outbound
+wallet; shared data faults pause new entries in both. Temporary network outages and
+rate limits now auto-recover once the shared feed passes fresh-data checks;
+other faults require explicit resume. AI review is not used in comparison mode; optional outbound
 Telegram alerts are available with local setup below. No additional AI costs or
 exchange order permissions.
 
@@ -885,3 +886,28 @@ five wallets still use 2x paper leverage, 1% risk budget, 80 USDT floor and
 one position per wallet, with identical ATR-based stops and targets.
 No real orders, funding or liquidation simulation. These rules are research
 heuristics, not evidence of profitability; more signals can also mean losses.
+
+
+### Automatic reconnection during paper comparison
+
+All comparison layouts (including existing run IDs) automatically recover from
+temporary connection failures, timeouts, HTTP 429 and HTTP 502/503/504, and stale
+feed freshness. The bot keeps polling the same public endpoint with existing rate
+limits/backoff. It pauses new entries and cancels queued candidates; open simulated
+positions remain saved and are evaluated using current executable quotes as they
+return. No historical stop fill is invented during a network outage. On recovery,
+three distinct recent quote timestamps, a successful network candle check after
+the most recent fault and fresh quotes for all held positions are required.
+Only previously enabled, eligible wallets resume, and only future closed candles
+may create candidates. Wallet equity floors, daily limits, unresolved exits,
+the seven-day deadline, balances and strategy rules are unchanged.
+
+The comparison dashboard displays **Reconnecting automatically** while validating
+the feed. The Pause button cancels automatic recovery even when entries are already
+paused. Manual pauses, access denial, TLS/invalid-data/contract faults, unresolved
+paper exits, storage failures and a completed run are not automatically overridden.
+The existing Telegram event queue reports recovery events if enabled.
+A process restart still requires manual resume: keep Termux/Python running,
+disable battery restrictions for it and preserve the same run ID and state folder.
+Recovery cannot monitor or fill simulated stops while the device is offline or
+the OS has killed the process. This is paper testing only.

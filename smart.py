@@ -241,6 +241,10 @@ class SmartRunner:
         if not e.s["paused"] or e.s["pending"]:
             e.pause(True);e.event(reason,int(now));self.save()
 
+    def _scan_fault(self,e,reason,now,exceptions=()):
+        """Preserve default manual recovery; subclasses may classify provider faults."""
+        self._pause(e,reason,now)
+
     def _batch(self,now):
         eligible=self.eligible();expected=int(now)//300*300-300
         due=[s for s in eligible if not self.histories.get(s) or self.histories[s][-1]["time"]!=expected]
@@ -280,7 +284,7 @@ class SmartRunner:
                     if self.get_engine() is not e:return 0,None
                     self.scan_error="Perpetual catalog unavailable. "+describe_feed_error(exc)
                     if isinstance(exc,HTTPError) and exc.code in (401,403,429,451):self.backoff_until=now+60
-                    self._pause(e,self.scan_error,now)
+                    self._scan_fault(e,self.scan_error,now,(exc,))
                     return 0,self.scan_error
             with self.lock:
                 if self.get_engine() is not e:return 0,None
@@ -298,14 +302,14 @@ class SmartRunner:
             for s in batch:self.attempted[s]=now
         def fetch(symbol,stamp,t):
             return self.fetch(symbol,stamp,now=t,interval="5m")
-        results={};errors={};limited=False;denied=False
+        results={};errors={};failures=[];limited=False;denied=False
         if batch:
             with ThreadPoolExecutor(max_workers=min(4,len(batch))) as pool:
                 futures={s:pool.submit(_validated_fetch,fetch,s,last[s],int(now),300) for s in batch}
                 for s,future in futures.items():
                     try:results[s]=future.result()
                     except Exception as exc:
-                        errors[s]=describe_feed_error(exc)
+                        errors[s]=describe_feed_error(exc);failures.append(exc)
                         if isinstance(exc,HTTPError) and exc.code==429:limited=True
                         if isinstance(exc,HTTPError) and exc.code in (401,403,451):denied=True
         with self.lock:
@@ -313,12 +317,12 @@ class SmartRunner:
             current=self.clock()
             if limited or denied:
                 self.backoff_until=current+60;self.scan_error=("Provider refused access; waiting 60 seconds without fallback." if denied else "Provider rate limit; waiting 60 seconds.")
-                self._pause(e,self.scan_error,current);return 0,self.scan_error
+                self._scan_fault(e,self.scan_error,current,failures);return 0,self.scan_error
             if results:
                 self.last_success=current;self.last_network_candle_success=current;self.scan_error=None
             elif batch and not self.scan_ready(current):
                 self.scan_error="No healthy candle scans; new entries paused."
-                self._pause(e,self.scan_error,current)
+                self._scan_fault(e,self.scan_error,current,failures)
             for s,err in errors.items():
                 self.rows[s]={"symbol":s,"signal":"Unavailable","error":err,"checked":current}
                 # Recover the indicator history via warm-up if a gap cannot be fetched.
@@ -351,7 +355,7 @@ class SmartRunner:
                 self.rows.pop(symbol,None)
             if not batch and self.rows and any(r.get("time")==int(current)//300*300-300 for r in self.rows.values()):
                 self.last_success=current;self.scan_error=None
-            if not self.scan_ready(current):self._pause(e,self.scan_error or "Automatic scanner data stale.",current)
+            if not self.scan_ready(current):self._scan_fault(e,self.scan_error or "Automatic scanner data stale.",current,failures)
             # Keep the active position's focus history current; never process OHLC for live fills.
             focus=e.s["focus_symbol"]
             if focus in self.histories:

@@ -151,18 +151,18 @@ function updateMarket(s){
   }
 }
 function render(s){
-  last=s;const x=s.experiment,started=x.started_at!=null,stopped=x.stopped_at!=null,done=x.completed_at!=null;
+  last=s;const recovering=!!s.recovery?.pending,x=s.experiment,started=x.started_at!=null,stopped=x.stopped_at!=null,done=x.completed_at!=null;
   const elapsed=started?Math.max(0,Math.min(x.ends_at-x.started_at,(x.stopped_at??s.now)-x.started_at)):0;
   const left=started?Math.max(0,x.ends_at-(x.stopped_at??s.now)):7*86400;
-  text('run-state',done?'Completed':stopped?'Closing remaining positions':!started?'Ready to start':s.wallets.some(w=>!w.paused)?'In progress':'Entries paused');
+  text('run-state',done?'Completed':stopped?'Closing remaining positions':!started?'Ready to start':recovering?'Reconnecting automatically':s.wallets.some(w=>!w.paused)?'In progress':'Entries paused');
   text('remaining',done?'Finished':stopped?'Finishing':Math.floor(left/86400)+'d '+Math.floor(left%86400/3600)+'h '+Math.floor(left%3600/60)+'m');
   const progress=Math.min(100,elapsed/(7*86400)*100);el('progress-fill').style.width=progress+'%';el('progress').setAttribute('aria-valuenow',String(Math.round(progress)));
   facts(el('run-times'),[['Run ID',s.comparison_id],['Started',date(x.started_at)],['Scheduled end',date(x.ends_at)],['Entries stopped',date(x.stopped_at)],['Final valid close',date(x.completed_at)]]);
-  const canResume=!stopped&&!s.data_error&&s.wallets.some(w=>w.paused&&!w.halted&&!w.daily_blocked&&!w.resume_blocker&&w.quote_fresh);
+  const canResume=!stopped&&!recovering&&!s.data_error&&s.wallets.some(w=>w.paused&&!w.halted&&!w.daily_blocked&&!w.resume_blocker&&w.quote_fresh);
   el('resume').disabled=busy||!canResume;el('resume').textContent=started?'Resume eligible accounts':'Start accounts';
-  el('pause').disabled=busy||stopped||!started||s.wallets.every(w=>w.paused&&!w.pending);
+  el('pause').disabled=busy||stopped||!started||(!recovering&&s.wallets.every(w=>w.paused&&!w.pending));
   el('finish').disabled=busy||!started||stopped;
-  text('feed-status',s.data_error||(done?'Run complete · no new market requests':'Shared market data healthy · simulated trades only'));el('feed-status').className='status '+(s.data_error?'warning':'positive');
+  text('feed-status',recovering?('Auto-reconnecting · '+(s.data_error||'Verifying fresh quotes and candles before resuming')):s.data_error||(done?'Run complete · no new market requests':'Shared market data healthy · simulated trades only'));el('feed-status').className='status '+(s.data_error||recovering?'warning':'positive');
   const c=s.scan.chart_counts||{},three=s.wallets.length>=3,five=s.wallets.length===5;
   facts(el('scan-stats'),[['Eligible perpetuals',String(s.scan.eligible)],['History loaded',String(s.scan.warmed)],['Current candles',String(s.scan.current)],['Quote checks',String(s.scan.quote_checks)],['A signals this session',String((c.baseline_long||0)+(c.baseline_short||0))],['B signals this session',String(three?s.scan.standalone_signals||0:x.smc_variant==='enhanced'?s.scan.enhanced_signals||0:(c.smc_long||0)+(c.smc_short||0))],[three?'C hybrid signals this session':'Enhanced SMC signals',String(three?s.scan.hybrid_signals||0:s.scan.enhanced_signals||0)],...(five?[['D flexible SMC signals',String(s.scan.flex_smc_signals||0)],['E flexible hybrid signals',String(s.scan.flex_hybrid_signals||0)]]:[])]);
   const a=s.alerts||{};facts(el('telegram-facts'),[['Status',a.enabled?(a.blocked?'Blocked · check setup':'Enabled'):'Off'],['Sent this session',String(a.sent||0)],['Queued',String(a.queued||0)],['Dropped',String(a.dropped||0)]]);

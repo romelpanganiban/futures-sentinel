@@ -4,16 +4,19 @@ One scanner, one quote scheduler, independent single-position paper engines.
 Never loads regular dashboard accounts, private keys, AI review or live APIs.
 """
 import argparse
+import errno
 import getpass
 import json
 import math
 import os
 import re
+import socket
+import ssl
 import threading
 import time
 from copy import deepcopy
 from pathlib import Path
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 
 from engine import Rules, day_at
 from market import describe_feed_error
@@ -156,9 +159,93 @@ class ComparisonRunner(MexcPortfolioRunner):
                          clock=clock, auto_recover=False)
 
     def _pause(self, e, reason, now):
-        # Every scan/connection fault from the inherited runner is shared.
+        # Unclassified faults (invalid data, contract changes, shutdown) stay manual.
+        if self.recovery:
+            for mode in self.recovery["wallets"]:
+                self.run.engines[mode].event("Paper auto-recovery cancelled: "+reason,int(now))
+            self.cancel_recovery()
+            self.run.pause_entries(reason, now)
+            self.run.save()
+        else:
+            self.run.pause_entries(reason, now)
+
+    @staticmethod
+    def _temporary_fault(exc):
+        if isinstance(exc, HTTPError):
+            return exc.code in (429, 502, 503, 504)
+        reason=exc.reason if isinstance(exc, URLError) else exc
+        if isinstance(reason, ssl.SSLError):
+            return False
+        return (isinstance(reason,(TimeoutError, ConnectionError, socket.gaierror))
+                or isinstance(reason,OSError) and reason.errno in
+                (errno.ENETDOWN,errno.ENETUNREACH,errno.EHOSTUNREACH,errno.ETIMEDOUT))
+
+    def _begin_recovery(self, reason, now, *, reset=True):
+        if not self.run.entries_open(now):
+            return
+        if self.recovery is None:
+            modes=[mode for mode,w in self.run.engines.items()
+                   if not w.s["paused"] and not w.s["account_halted"]]
+            if not modes:
+                return
+            self.recovery={"wallets":modes,"since":now,"samples":0,"last":None}
+            for mode in modes:
+                self.run.engines[mode].event(
+                    "Paper auto-recovery waiting: "+reason,int(now))
+            self.run.pause_entries(reason,now)
+        elif reset:
+            self.recovery.update(since=now,samples=0,last=None)
+
+    def _scan_fault(self,e,reason,now,exceptions=()):
+        # A stale scanner without a typed error is recoverable after a real
+        # completed-candle request. Invalid responses and access denial are not.
+        if all(self._temporary_fault(exc) for exc in exceptions):
+            self._begin_recovery(reason,now,reset=bool(exceptions))
+        else:
+            self._pause(e,reason,now)
+
+    def _consider_comparison_recovery(self,q,now):
+        r=self.recovery
+        if not r or not self.run.entries_open(now):
+            return
+        # Require three independent, recent, executable-side snapshots and
+        # network candle validation after the most recent outage. Reusing cached
+        # rows or stale/duplicate quotes is not sufficient.
+        if (q.symbol not in self.eligible() or q.time_ms/1000<=r["since"]
+                or not -2<=now-q.time_ms/1000<=3 or q.spread>.003):
+            return
+        last=r["last"]
+        if last is not None and now-last[0]>10:
+            r.update(samples=0,last=None)
+        if r["last"] is None or q.time_ms>r["last"][1]:
+            r["samples"]+=1
+            r["last"]=(now,q.time_ms)
+        if (r["samples"]<3 or self.shared_error(now)
+                or self.last_network_candle_success is None
+                or self.last_network_candle_success<=r["since"]
+                or any(w.s["position"] and (not self.quote_is_fresh(w,now)
+                           or w.s["live_quote"]["time_ms"]/1000<=r["since"])
+                       for w in self.run.engines.values())):
+            return
+        eligible=[]
+        for mode in r["wallets"]:
+            w=self.run.engines[mode]
+            w.roll_day(now)
+            if (w.s["paused"] and not w.resume_blocker() and not w.s["pending"]
+                    and not (w.s["position"] or {}).get("exit_requested")
+                    and w.s["day_pnl"]>-w.s["day_start"]*w.r.daily_loss_fraction):
+                eligible.append(mode)
+            else:
+                w.event("Paper auto-recovery refused: wallet protection or unresolved exit.",int(now))
         self.cancel_recovery()
-        self.run.pause_entries(reason, now)
+        self.run.resume_at=now
+        for row in self.rows.values():
+            row["fresh"]=False
+        for mode in eligible:
+            w=self.run.engines[mode]
+            w.pause(False)
+            w.event("Paper auto-recovery passed; entries enabled for future fresh candles.",int(now))
+        self.run.save()
 
     def _chart_analysis(self,e,symbol,history,f,checks,meta,fresh,now):
         previous=self.chart_seen.get(symbol,0)
@@ -192,7 +279,7 @@ class ComparisonRunner(MexcPortfolioRunner):
         if not (self.connected and self.scan_ready(now)
                 and self.last_depth_success is not None
                 and 0 <= now-self.last_depth_success <= QUOTE_AGE
-                and self.run.entries_open(now)):
+                and self.run.entries_open(now) and self.recovery is None):
             return None
         for mode, wallet in self.run.engines.items():
             if not wallet.allowed(now):
@@ -265,17 +352,17 @@ class ComparisonRunner(MexcPortfolioRunner):
                     and -2 <= now-q["time_ms"]/1000 <= QUOTE_AGE)
 
     def _check_all_stale(self, now):
-        # A stale held market is a shared data fault, not a simulated exit.
+        # A stale held market pauses every wallet; it is not a simulated exit.
         for wallet in self.run.engines.values():
             pending, p = wallet.s["pending"], wallet.s["position"]
             if pending and now-pending["queued_at"] > QUOTE_AGE:
-                self._pause(wallet, "Comparison candidate quote expired; all entries paused.", now)
+                self._begin_recovery("Comparison candidate quote expired; all entries paused.",now,reset=False)
                 return
             if p and not self.quote_is_fresh(wallet, now):
                 q = wallet.s.get("live_quote")
                 # This also covers a position restored after a restart.
                 if now-(q["time_ms"]/1000 if q else p["opened"]) > QUOTE_AGE:
-                    self._pause(wallet, "Comparison held quote stale; all entries paused.", now)
+                    self._begin_recovery("Comparison held quote stale; all entries paused.",now,reset=False)
                     return
 
     def _poll_once(self):
@@ -336,7 +423,14 @@ class ComparisonRunner(MexcPortfolioRunner):
             with self.lock:
                 if isinstance(exc, HTTPError) and exc.code in (401,403,429,451):
                     self.depth_backoff_until = self.clock()+60
-                self._connection(False, describe_feed_error(exc)+" All paper entries paused.")
+                reason=describe_feed_error(exc)+" All paper entries paused."
+                if self._temporary_fault(exc):
+                    # Keep trying the same public endpoint; respect rate limits.
+                    self.connected=False;self.ws_error=reason
+                    self.last_quote_ms.clear()
+                    self._begin_recovery(reason,self.clock())
+                else:
+                    self._connection(False,reason)
                 return max(QUOTE_INTERVAL, self.depth_backoff_until-self.clock())
         with self.lock:
             now = self.clock()
@@ -348,8 +442,8 @@ class ComparisonRunner(MexcPortfolioRunner):
                 self.last_quote_ms[symbol] = q.time_ms
                 changed = False
                 ready = (self.run.entries_open(now) and self.scan_ready(now)
-                         and not self.run.storage_error)
-                for wallet in self.run.engines.values():
+                         and not self.run.storage_error and self.recovery is None)
+                for mode,wallet in self.run.engines.items():
                     p, pending = wallet.s["position"], wallet.s["pending"]
                     current = p or pending
                     if not current or current["symbol"] != symbol:
@@ -358,9 +452,17 @@ class ComparisonRunner(MexcPortfolioRunner):
                         self.exit_checks += 1
                     if wallet.on_quote(q, now, ready):
                         changed = True
+                    if (self.recovery and mode in self.recovery["wallets"]
+                            and (wallet.s["position"] or {}).get("exit_requested")):
+                        self.recovery["wallets"].remove(mode)
+                        wallet.event("Paper auto-recovery refused: unresolved paper exit requires review.",int(now))
+                        changed=True
+                        if not self.recovery["wallets"]:
+                            self.cancel_recovery()
                 sampled = self.run.sample_equities(now)
                 if changed or sampled:
                     self.run.save()
+                self._consider_comparison_recovery(q,now)
             self._check_all_stale(now)
             self.run.complete_if_flat(now)
         return QUOTE_INTERVAL
@@ -463,6 +565,7 @@ class PaperComparison:
                                    "equity_samples": self.samples,
                                    "wallets": {k: e.s for k, e in self.engines.items()}})
         except OSError:
+            self.runner.cancel_recovery()
             self.storage_error = "Could not save comparison state; all entries paused. Check storage and restart."
             for e in self.engines.values():
                 if not e.s["paused"] or e.s["pending"]:
@@ -490,6 +593,7 @@ class PaperComparison:
             return
         if self.meta["started_at"] is None:
             raise ValueError("Start the comparison first.")
+        self.runner.cancel_recovery()
         self.meta["stopped_at"] = min(int(now), self.meta["ends_at"])
         self.meta["stop_reason"] = reason
         self.resume_at = math.inf
@@ -556,7 +660,7 @@ class PaperComparison:
             with self.lock:
                 self.scan_error = describe_feed_error(exc)+" Comparison candle scan stopped."
                 self.runner.scan_error = self.scan_error
-                try:self.pause_entries(self.scan_error, self.clock())
+                try:self.runner._pause(self.engines["baseline"],self.scan_error,self.clock())
                 except OSError:pass
 
     def control_result(self, action, expected=None):
@@ -573,6 +677,11 @@ class PaperComparison:
                 if self.storage_error:
                     return refuse(503, self.storage_error)
                 if action == "pause":
+                    if self.runner.recovery:
+                        for mode in self.runner.recovery["wallets"]:
+                            self.engines[mode].event("Paper auto-recovery cancelled by owner.",int(now))
+                        self.runner.cancel_recovery()
+                        self.save()
                     self.pause_entries("Comparison manually paused; paper stops stay active.", now)
                 elif action == "finish":
                     self.finish(now, "Comparison ended early by owner")
@@ -598,6 +707,7 @@ class PaperComparison:
                         self.record_equities(now)
                         self.sample_equities(now,force=True)
                     # Never reset the seven-day window or a halted account on resume.
+                    self.runner.cancel_recovery()
                     self.resume_at = now
                     for mode in eligible:
                         e = self.engines[mode]
@@ -693,6 +803,9 @@ class PaperComparison:
                 markets=sorted(set(eligible)|{p["symbol"] for e in self.engines.values() for p in [e.s["position"],e.s["pending"]] if p}),
                 alerts=self.alerts.status() if self.alerts else {"enabled":False,"error":self.alert_error},
                 data_error=(self.storage_error if self.meta["completed_at"] is not None else self.runner.shared_error(now)),
+                recovery=dict(enabled=True,pending=self.runner.recovery is not None,
+                    since=self.runner.recovery["since"] if self.runner.recovery else None,
+                    wallets=list(self.runner.recovery["wallets"]) if self.runner.recovery else []),
                 scan=dict(eligible=len(eligible), warmed=sum(s in self.runner.histories for s in eligible),
                     current=sum(s in eligible and r.get("time")==current for s,r in self.runner.rows.items()),
                     quote_checks=self.runner.quote_checks, chart_counts=dict(self.runner.chart_counts),enhanced_signals=self.runner.enhanced_signals,standalone_signals=self.runner.smc_signals,hybrid_signals=self.runner.hybrid_signals,

@@ -77,13 +77,18 @@ function allText(n){return [n.textContent,...n.children.map(allText)].join(' ');
   assert.match(nodes['variant-note'].textContent,/Enhanced B requires/);
   ctx.chartFixture={symbol:'STRK_USDT',archived:true,signal_time:1000,outcome:1,candles:[{time:100,open:1,high:1.1,low:.9,close:1.05}],chart:{gaps:{long:{lower:.9,upper:1,formed:1000,near:true}}},extra:{},positions:[],enhanced_signal:'Archived plan'};
   // Exercise the candle and zone plotting code with a deterministic canvas.
-  const labels=[];const canvas=nodes['market-chart'];canvas.getBoundingClientRect=()=>({width:500,height:300});
-  const drawing={fillText:(x)=>labels.push(String(x)),measureText:x=>({width:String(x).length*5})};
-  for(const k of ['scale','beginPath','moveTo','lineTo','stroke','fillRect','strokeRect','setLineDash','arc','fill'])drawing[k]=()=>{};
+  const labels=[],rects=[];const canvas=nodes['market-chart'];canvas.getBoundingClientRect=()=>({width:500,height:300});
+  const drawing={fillText:(x)=>labels.push(String(x)),measureText:x=>({width:String(x).length*5}),
+    fillRect(...args){rects.push({alpha:this.globalAlpha,color:this.fillStyle,args});}};
+  for(const k of ['scale','beginPath','moveTo','lineTo','stroke','strokeRect','setLineDash','arc','fill'])drawing[k]=()=>{};
   canvas.getContext=()=>drawing;
   vm.runInContext('renderMarketChart(chartFixture)',ctx);
   assert.match(nodes['market-chart-status'].textContent,/Saved entry snapshot/);
-  assert.ok(labels.includes('LONG FVG'));
+  assert.match(allText(nodes['overlay-list']),/LONG 15m FVG/);
+  assert.ok(!labels.some(v=>v.includes('FVG')));
+  assert.match(nodes['market-chart-heading'].textContent,/15m/);
+  assert.ok(rects.some(r=>r.alpha<.2));
+  assert.equal(rects.at(-1).alpha,1);
   state.wallets.push({...base,id:'hybrid',name:'Hybrid RSI / EMA + SMC',checks:15});
   state.experiment.smc_variant='three-way';state.wallets[1].name='Standalone SMC / FVG';state.wallets[1].checks=6;
   state.scan.standalone_signals=5;state.scan.hybrid_signals=2;
@@ -102,10 +107,12 @@ function allText(n){return [n.textContent,...n.children.map(allText)].join(' ');
   assert.match(allText(nodes.wallets.children[4]),/E · 13 checks \+ 2 optional/);
   assert.match(allText(nodes['scan-stats']),/D flexible SMC signals 8/);
   assert.match(allText(nodes['scan-stats']),/E flexible hybrid signals 3/);
-  ctx.chartFixture={...ctx.chartFixture,bar_seconds:300,flexible:{signal:'LONG',gaps:{long:{lower:.9,upper:1,formed:100,near:true}},
+  ctx.chartFixture={...ctx.chartFixture,bar_seconds:300,candles:[100,400,700,1000].map(time=>({time,open:1,high:1.1,low:.9,close:1.05})),
+    flexible:{signal:'LONG',gaps:{long:{lower:.9,upper:1,formed:100,near:true}},
     checks:[{name:'5m FVG retest',long:true,short:false}],supporting:[{name:'5m liquidity sweep',long:false,short:false}]}};
   vm.runInContext('renderMarketChart(chartFixture)',ctx);
-  assert.ok(labels.includes('LONG 5m FVG retest'));
+  assert.match(allText(nodes['overlay-list']),/LONG 5m FVG retest/);
+  assert.match(nodes['market-chart-heading'].textContent,/5m/);
   assert.match(allText(nodes['market-chart-facts']),/5m liquidity sweep \(optional\)/);
   state.wallets.push({...base,id:'amd',name:'AMD',checks:8},{...base,id:'ict',name:'ICT',checks:7,supporting_checks:1});
   state.experiment.smc_variant='amd-ict-v1';state.scan.research_signals={amd:2,ict:3};
@@ -123,8 +130,34 @@ function allText(n){return [n.textContent,...n.children.map(allText)].join(' ');
     dealing_range:{low:.8,high:1.3,equilibrium:1.05,retracement:.6},premium_discount:true
   }},checks:[{name:'AMD range sweep',long:true,short:false}]}}};
   vm.runInContext('renderMarketChart(chartFixture)',ctx);
-  assert.ok(labels.includes('F LONG entry FVG'));
-  assert.ok(labels.includes('F LONG equilibrium'));
+  assert.match(allText(nodes['overlay-list']),/F LONG entry FVG/);
+  assert.match(allText(nodes['overlay-list']),/F LONG equilibrium/);
+  assert.ok(!labels.some(v=>v.includes('FVG')||v.includes('equilibrium')));
+  // Overlapping zones remain transparent; candle bodies are the last
+  // fully opaque layer, with no overlaid text.
+  rects.length=0;vm.runInContext('drawMarket(chartFixture)',ctx);
+  assert.ok(rects.filter(r=>r.alpha<.2).length>=3);
+  assert.ok(rects.slice(-4).every(r=>r.alpha===1));
+  const key=nodes['overlay-list'],amdGap=key.children.find(n=>allText(n).includes('F LONG entry FVG'));
+  assert.ok(amdGap);
+  rects.length=0;amdGap.handlers.click();
+  assert.equal(amdGap['aria-pressed'],'true');
+  assert.equal(key.children.find(n=>allText(n).includes('F LONG entry FVG')),amdGap);
+  assert.equal(nodes['clear-overlay'].hidden,false);
+  assert.equal(rects.filter(r=>r.alpha<.2).length,1);
+  vm.runInContext('renderMarketChart(chartFixture)',ctx);
+  assert.equal(amdGap['aria-pressed'],'true');
+  amdGap.handlers.click();
+  assert.equal(amdGap['aria-pressed'],'false');
+  assert.equal(nodes['clear-overlay'].hidden,true);
+  nodes['chart-layer'].value='amd';nodes['chart-layer'].handlers.change();
+  assert.ok(key.children.every(n=>allText(n).includes('F LONG')));
+  nodes['chart-layer'].value='none';rects.length=0;nodes['chart-layer'].handlers.change();
+  assert.equal(key.children.length,0);
+  assert.equal(rects.length,4);
+  assert.ok(rects.every(r=>r.alpha===1));
+  nodes['chart-layer'].value='all';nodes['chart-layer'].handlers.change();
+  assert.ok(key.children.length>=3);
   assert.match(allText(nodes['market-chart-facts']),/F LONG phase Entry zone confirmed/);
   assert.match(allText(nodes['market-chart-facts']),/F LONG retest fill band/);
   assert.match(allText(nodes['market-chart-facts']),/F LONG entry half Discount/);

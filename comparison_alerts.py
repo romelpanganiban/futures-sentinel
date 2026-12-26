@@ -32,7 +32,7 @@ class ComparisonAlertWorker(PaperAlertWorker):
             reports=[]
             for mode,e in self.run.engines.items():
                 s=e.s
-                label="D · Flexible SMC (5m FVG)" if mode=="flex_smc" else "E · Flexible Hybrid (5m FVG)" if mode=="flex_hybrid" else "A · RSI/EMA" if mode=="baseline" else "C · Hybrid" if mode=="hybrid" else "B · Standalone SMC" if self.run.three_way else "B · Enhanced SMC" if self.run.enhanced else "B · FVG/SMC"
+                label="F · AMD" if mode=="amd" else "G · ICT" if mode=="ict" else "D · Flexible SMC (5m FVG)" if mode=="flex_smc" else "E · Flexible Hybrid (5m FVG)" if mode=="flex_hybrid" else "A · RSI/EMA" if mode=="baseline" else "C · Hybrid" if mode=="hybrid" else "B · Standalone SMC" if self.run.three_way else "B · Enhanced SMC" if self.run.enhanced else "B · FVG/SMC"
                 events=deepcopy(s["events"])
                 trades=[{k:v for k,v in t.items() if k!="entry_plan"} for t in s["trades"]]
                 position={k:v for k,v in s["position"].items() if k!="entry_plan"} if s["position"] else None

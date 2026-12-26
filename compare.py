@@ -28,6 +28,8 @@ from smart import MIN_VOLUME, QUOTE_AGE, SmartRunner
 from chart_extras import extra_analysis
 from chart_research import analyze_chart
 from flexible_smc import analyze_flexible, MAX_ENTRY_DISTANCE_ATR
+from amd_ict import (analyze_amd_ict, entry_context, quote_valid, MODES as RESEARCH_MODES,
+                     NAMES as RESEARCH_NAMES, GATE_NAMES)
 from trade_research import entry_plan, breakdown, compact_record
 from multi import aggregate
 from market import valid_feed_symbol
@@ -36,6 +38,7 @@ ROOT = Path(__file__).resolve().parent
 MODES = ("baseline", "smc")
 THREE_MODES = (*MODES, "hybrid")
 FIVE_MODES = (*THREE_MODES, "flex_smc", "flex_hybrid")
+SEVEN_MODES = (*FIVE_MODES, *RESEARCH_MODES)
 FLEX_MODES = ("flex_smc", "flex_hybrid")
 FLEX_NAMES = {"flex_smc": "Flexible SMC / 5m FVG", "flex_hybrid": "Flexible Hybrid / 5m FVG"}
 THREE_NAMES = {"baseline": "RSI / EMA baseline", "smc": "Standalone SMC / FVG", "hybrid": "Hybrid RSI / EMA + SMC"}
@@ -83,14 +86,15 @@ class ComparisonEngine(MexcPortfolioEngine):
         if self.strategy:self.s["paper_risk"]["comparison_strategy"]=self.strategy
 
     def queue(self,symbol,features,stamp,history,now):
-        if self.strategy in ("smc","hybrid",*FLEX_MODES):
+        if self.strategy in ("smc","hybrid",*FLEX_MODES,*RESEARCH_MODES):
             side=features.get("side")
             if (not history or history[-1]["time"]!=stamp or stamp!=int(now)//300*300-300
                     or side not in ("LONG","SHORT")):
                 return False
             chart=analyze_chart(history,features,self.r.reward_risk)
             flex=analyze_flexible(history,chart) if self.strategy in FLEX_MODES else None
-            signal=flex["signal"] if flex else price_action(history,chart,extra_analysis(history,features))[0]
+            research=analyze_amd_ict(history,chart)[self.strategy] if self.strategy in RESEARCH_MODES else None
+            signal=research["signal"] if research else flex["signal"] if flex else price_action(history,chart,extra_analysis(history,features))[0]
             if signal!=side:
                 return False
             if self.strategy in ("hybrid","flex_hybrid") and features.get("baseline_side")!=side:
@@ -98,6 +102,12 @@ class ComparisonEngine(MexcPortfolioEngine):
         if self.strategy in FLEX_MODES:
             features={**features,"flex_entry":{"zone":flex["gaps"][side.lower()], "atr_5m":flex["atr_5m"],
                        "opposing":chart["resistance" if side=="LONG" else "support"]}}
+        if self.strategy in RESEARCH_MODES:
+            features={**features,"research_entry":entry_context(research,side,chart),
+                      "setup_time":research["setups"][side.lower()]["sweep"]["time"]}
+            # Never recycle a consumed or older sweep for this wallet.
+            if features["setup_time"] <= self.s["smart_used"].get(symbol,0):
+                return False
         if self.enhanced:
             if (not history or history[-1]["time"]!=stamp or features.get("side") not in ("LONG","SHORT")):
                 return False
@@ -107,6 +117,13 @@ class ComparisonEngine(MexcPortfolioEngine):
         return super().queue(symbol,features,stamp,history,now)
 
     def _open_quote(self,q,now,pending,entry,size):
+        if self.strategy in RESEARCH_MODES:
+            side=pending["side"]
+            d=1 if side=="LONG" else -1
+            if not quote_valid(pending.get("research_entry"),side,entry*(1+d*self.r.slippage),
+                               pending["atr"],self.r.reward_risk):
+                self.event("AMD/ICT paper candidate skipped: entry zone or target room no longer valid.",int(now))
+                return
         if self.strategy in FLEX_MODES:
             context=pending.get("flex_entry")
             d=1 if pending["side"]=="LONG" else -1
@@ -154,6 +171,7 @@ class ComparisonRunner(MexcPortfolioRunner):
         self.hybrid_signals=0
         self.flex_smc_signals=0
         self.flex_hybrid_signals=0
+        self.research_signals={mode:0 for mode in RESEARCH_MODES}
         super().__init__(run.lock, lambda: run.engines["baseline"], run.save,
                          review=None, min_volume=MIN_VOLUME, market=market,
                          clock=clock, auto_recover=False)
@@ -271,6 +289,12 @@ class ComparisonRunner(MexcPortfolioRunner):
                 self.flex_smc_signals+=flex["signal"]!="HOLD"
                 self.flex_hybrid_signals+=flex_hybrid!="HOLD"
             result.update(flexible=flex,flex_smc_signal=flex["signal"],flex_hybrid_signal=flex_hybrid)
+        if self.run.amd_ict:
+            research=analyze_amd_ict(history,chart)
+            if self.chart_seen.get(symbol,0)>previous:
+                for mode in RESEARCH_MODES:
+                    self.research_signals[mode]+=research[mode]["signal"]!="HOLD"
+            result["amd_ict"]=research
         return f,checks,result
 
     def _candidate(self, e, now):
@@ -297,6 +321,7 @@ class ComparisonRunner(MexcPortfolioRunner):
                         meta.get("standalone_signal","HOLD") if self.run.three_way and mode=="smc" else
                         meta.get("hybrid_signal","HOLD") if mode=="hybrid" else
                         meta.get(mode+"_signal","HOLD") if mode in FLEX_MODES else
+                        meta.get("amd_ict",{}).get(mode,{}).get("signal","HOLD") if mode in RESEARCH_MODES else
                         meta.get("enhanced_signal","HOLD") if self.run.enhanced else chart["experimental_signal"])
                 if side not in ("LONG", "SHORT"):
                     continue
@@ -305,8 +330,13 @@ class ComparisonRunner(MexcPortfolioRunner):
                 features={**f,"side":side}
                 if self.run.three_way and mode!="baseline":
                     features["baseline_side"]=chart["baseline_signal"]
-                    gates=meta["flexible"]["checks"] if mode in FLEX_MODES else meta.get("smc_checks",[])
-                    analysis={**analysis,"checks":gates if mode in ("smc","flex_smc") else analysis["checks"]+gates}
+                    gates=(meta["amd_ict"][mode]["checks"] if mode in RESEARCH_MODES else
+                           meta["flexible"]["checks"] if mode in FLEX_MODES else meta.get("smc_checks",[]))
+                    if mode in RESEARCH_MODES:
+                        features["setup_time"]=meta["amd_ict"][mode]["setups"][side.lower()]["sweep"]["time"]
+                        if features["setup_time"] <= wallet.s["smart_used"].get(row["symbol"],0):
+                            continue
+                    analysis={**analysis,"checks":gates if mode in ("smc","flex_smc",*RESEARCH_MODES) else analysis["checks"]+gates}
                 candidate = {**row, "analysis": {**analysis, "indicators":features}}
                 if SmartRunner._valid_candidate(self, wallet, candidate, now):
                     candidates.append(candidate)
@@ -327,6 +357,12 @@ class ComparisonRunner(MexcPortfolioRunner):
                                     candles=deepcopy(self.histories[symbol][-60:]))
                         key=f["side"].lower()
                         plan["flags"].update({c["name"]:bool(c[key]) for c in flex["checks"][1:2]+flex["supporting"]})
+                    if mode in RESEARCH_MODES:
+                        model=meta["amd_ict"][mode]
+                        plan.update(variant="amd-ict-v1",amd_ict={mode:deepcopy(model)},bar_seconds=300,
+                                    candles=deepcopy(self.histories[symbol][-64:]))
+                        key=f["side"].lower()
+                        plan["flags"].update({c["name"]:bool(c[key]) for c in model["checks"]+model["supporting"]})
                     wallet.s["pending"]["entry_plan"]=plan
         # Parent scan persists both accounts after this hook. Returning None
         # prevents the parent from dispatching A a second time.
@@ -470,7 +506,7 @@ class ComparisonRunner(MexcPortfolioRunner):
 
 class PaperComparison:
     """Fixed experiment configuration and atomic persistence of both wallets."""
-    def __init__(self, path, reward_risk=None, market=None, clock=time.time, enhanced=None, three_way=None, flexible=None):
+    def __init__(self, path, reward_risk=None, market=None, clock=time.time, enhanced=None, three_way=None, flexible=None, amd_ict=None):
         self.path = Path(path)
         self.lock = threading.RLock()
         self.clock = clock
@@ -481,27 +517,31 @@ class PaperComparison:
         self.resume_at = math.inf
         self.engines = {}
         data = json.loads(self.path.read_text(encoding="utf-8")) if self.path.exists() else None
+        if amd_ict and (flexible or three_way or enhanced is not None):
+            raise ValueError("AMD/ICT comparison defines its own layout; omit other layout flags.")
         if flexible and (three_way or enhanced is not None):
             raise ValueError("Flexible comparison is a separate layout; omit --three-way and --enhanced-smc.")
-        schema=data.get("schema") if data is not None else (3 if flexible else 2 if three_way else 1)
-        if (schema not in (1,2,3) or (three_way is not None and bool(three_way)!=(schema==2))
-                or (flexible is not None and bool(flexible)!=(schema==3))):
+        schema=data.get("schema") if data is not None else (4 if amd_ict else 3 if flexible else 2 if three_way else 1)
+        if (schema not in (1,2,3,4) or (three_way is not None and bool(three_way)!=(schema==2))
+                or (flexible is not None and bool(flexible)!=(schema==3))
+                or (amd_ict is not None and bool(amd_ict)!=(schema==4))):
             raise ValueError("Existing wallet layout is fixed. Use a new run ID for a new comparison.")
         self.schema=schema
-        self.three_way=schema in (2,3)
-        self.flexible=schema==3
+        self.three_way=schema in (2,3,4)
+        self.flexible=schema in (3,4)
+        self.amd_ict=schema==4
         if self.three_way and enhanced is not None:
             raise ValueError("Multi-wallet mode defines its own SMC rules; omit --enhanced-smc.")
-        self.modes=FIVE_MODES if self.flexible else THREE_MODES if self.three_way else MODES
+        self.modes=SEVEN_MODES if self.amd_ict else FIVE_MODES if self.flexible else THREE_MODES if self.three_way else MODES
         self.samples = {mode: [] for mode in self.modes}
         if data is not None:
             if set(data.get("wallets", {})) != set(self.modes):
                 raise ValueError("Invalid comparison state; no wallet was reset.")
             self.meta = data["experiment"]
             variant=self.meta.setdefault("smc_variant","classic")
-            if (schema==3 and variant!="flexible-v1") or (schema==2 and variant!="three-way") or (schema==1 and variant not in ("classic","enhanced")):
+            if (schema==4 and variant!="amd-ict-v1") or (schema==3 and variant!="flexible-v1") or (schema==2 and variant!="three-way") or (schema==1 and variant not in ("classic","enhanced")):
                 raise ValueError("Saved comparison layout and strategy mismatch; no reset.")
-            if variant not in ("classic","enhanced","three-way","flexible-v1") or (enhanced is not None and enhanced!=(variant=="enhanced")):
+            if variant not in ("classic","enhanced","three-way","flexible-v1","amd-ict-v1") or (enhanced is not None and enhanced!=(variant=="enhanced")):
                 raise ValueError("Existing SMC rules are fixed. Use a new run ID for an enhanced test.")
             self.enhanced=variant=="enhanced"
             self.samples = data.get("equity_samples",self.samples)
@@ -542,7 +582,7 @@ class PaperComparison:
             self.enhanced=bool(enhanced)
             self.meta = dict(reward_risk=rr, started_at=None, ends_at=None,
                              stopped_at=None, completed_at=None, stop_reason=None,
-                             smc_variant="flexible-v1" if self.flexible else "three-way" if self.three_way else "enhanced" if self.enhanced else "classic")
+                             smc_variant="amd-ict-v1" if self.amd_ict else "flexible-v1" if self.flexible else "three-way" if self.three_way else "enhanced" if self.enhanced else "classic")
             for mode in self.modes:
                 e = ComparisonEngine(Rules(starting_balance=BALANCE, reward_risk=rr,
                                               equity_floor=FLOOR), enhanced=self.enhanced and mode=="smc", strategy=mode if self.three_way else None)
@@ -741,7 +781,7 @@ class PaperComparison:
                 "signal":row.get("signal","Waiting for candles"),"chart":deepcopy(meta.get("chart_research")),
                 "extra":deepcopy(meta.get("chart_extra")),"enhanced_signal":meta.get("enhanced_signal","HOLD"),
                 "standalone_signal":meta.get("standalone_signal","HOLD"),"hybrid_signal":meta.get("hybrid_signal","HOLD"),
-                "flexible":deepcopy(meta.get("flexible")),"flex_hybrid_signal":meta.get("flex_hybrid_signal","HOLD"),
+                "amd_ict":deepcopy(meta.get("amd_ict")), "flexible":deepcopy(meta.get("flexible")),"flex_hybrid_signal":meta.get("flex_hybrid_signal","HOLD"),
                 "positions":[{"account":mode,**compact_record(e.s["position"])} for mode,e in self.engines.items()
                              if e.s["position"] and e.s["position"]["symbol"]==symbol]}
 
@@ -760,7 +800,7 @@ class PaperComparison:
                             "target":record.get("target",p["estimated_target"]),
                             "exit":record.get("exit")}
                     return {"symbol":symbol,"candles":deepcopy(p["candles"]),"archived":True,
-                            "bar_seconds":p.get("bar_seconds",900),"flexible":deepcopy(p.get("flexible")),
+                            "bar_seconds":p.get("bar_seconds",900),"flexible":deepcopy(p.get("flexible")), "amd_ict":deepcopy(p.get("amd_ict")),
                             "signal_time":signal,"signal":p["side"],"chart":deepcopy(p["chart"]),
                             "extra":deepcopy(p["extra"]),"enhanced_signal":"Archived plan",
                             "positions":[levels],"outcome":record.get("pnl")}
@@ -779,8 +819,8 @@ class PaperComparison:
                 gross_wins = sum(t["pnl"] for t in trades if t["pnl"] > 0)
                 gross_losses = -sum(t["pnl"] for t in trades if t["pnl"] < 0)
                 realized = sum(t["pnl"] for t in trades)
-                wallets.append(dict(id=mode, name=(FLEX_NAMES[mode] if mode in FLEX_MODES else THREE_NAMES[mode] if self.three_way else "Baseline + enhanced SMC" if mode=="smc" and self.enhanced else NAMES[mode]), checks=4 if mode=="flex_smc" else 13 if mode=="flex_hybrid" else (9 if mode=="baseline" else 6 if mode=="smc" else 15) if self.three_way else 9 if mode=="baseline" else 14 if self.enhanced else 12,
-                    supporting_checks=2 if mode in FLEX_MODES else 0, starting_balance=BALANCE,
+                wallets.append(dict(id=mode, name=(RESEARCH_NAMES[mode] if mode in RESEARCH_MODES else FLEX_NAMES[mode] if mode in FLEX_MODES else THREE_NAMES[mode] if self.three_way else "Baseline + enhanced SMC" if mode=="smc" and self.enhanced else NAMES[mode]), checks=len(GATE_NAMES[mode]) if mode in RESEARCH_MODES else 4 if mode=="flex_smc" else 13 if mode=="flex_hybrid" else (9 if mode=="baseline" else 6 if mode=="smc" else 15) if self.three_way else 9 if mode=="baseline" else 14 if self.enhanced else 12,
+                    supporting_checks=1 if mode=="ict" else 2 if mode in FLEX_MODES else 0, starting_balance=BALANCE,
                     equity=e.equity(), realized_pnl=realized, net_pnl=e.equity()-BALANCE,
                     balance=s["balance"], trade_count=len(trades), wins=wins, losses=losses,
                     breakeven=len(trades)-wins-losses, win_rate=100*wins/len(trades) if trades else None,
@@ -809,7 +849,8 @@ class PaperComparison:
                 scan=dict(eligible=len(eligible), warmed=sum(s in self.runner.histories for s in eligible),
                     current=sum(s in eligible and r.get("time")==current for s,r in self.runner.rows.items()),
                     quote_checks=self.runner.quote_checks, chart_counts=dict(self.runner.chart_counts),enhanced_signals=self.runner.enhanced_signals,standalone_signals=self.runner.smc_signals,hybrid_signals=self.runner.hybrid_signals,
-                    flex_smc_signals=self.runner.flex_smc_signals,flex_hybrid_signals=self.runner.flex_hybrid_signals),
+                    flex_smc_signals=self.runner.flex_smc_signals,flex_hybrid_signals=self.runner.flex_hybrid_signals,
+                    research_signals=dict(self.runner.research_signals)),
                 rules=dict(starting_balance=BALANCE, equity_floor=FLOOR,
                     reward_risk=self.meta["reward_risk"],
                     risk_fraction=self.engines["baseline"].r.risk_fraction,
@@ -828,6 +869,7 @@ def main():
     parser.add_argument("--enhanced-smc",action="store_true",default=None,help="NEW run only: require liquidity sweep and order block as well.")
     parser.add_argument("--three-way",action="store_true",default=None,help="NEW run only: standalone SMC, RSI/EMA and hybrid wallets.")
     parser.add_argument("--flexible-smc",action="store_true",default=None,help="NEW run only: five wallets, strict vs flexible 5m FVG retest.")
+    parser.add_argument("--amd-ict",action="store_true",default=None,help="NEW run only: seven wallets, including AMD and ICT paper research.")
     parser.add_argument("--telegram",action="store_true",help="Enable local private Telegram notifications.")
     args = parser.parse_args()
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}", args.run_id):
@@ -839,7 +881,7 @@ def main():
         parser.error("Password must have at least 16 characters.")
     path = ROOT/"state"/"comparison"/(args.run_id+".json")
     with scope_lease(path):
-        run = PaperComparison(path, args.reward_risk, enhanced=args.enhanced_smc,three_way=args.three_way,flexible=args.flexible_smc)
+        run = PaperComparison(path, args.reward_risk, enhanced=args.enhanced_smc,three_way=args.three_way,flexible=args.flexible_smc,amd_ict=args.amd_ict)
         from comparison_alerts import setup_alerts
         setup_alerts(run, args.telegram or os.getenv("BOT_TELEGRAM","0")=="1")
         server = make_server(run, password, args.port, comparison=True)

@@ -332,3 +332,19 @@ the accounts. The new D/E accounts test a closed 5m FVG retest with optional
 sweep/order-block evidence; A/B/C rules and historical run files are unchanged.
 Use the same run ID on restart. Omit --telegram if not configured. See README
 for the exact gates and paper-model limitations. No real orders.
+
+### AMD and ICT paper comparison on Termux
+
+After the prior experiment finishes and its paper positions have closed,
+pull the updated code and start a fresh seven-wallet run:
+
+```sh
+python compare.py --run-id amdict1 --amd-ict --reward-risk 2 --telegram
+```
+
+Open http://127.0.0.1:8081, wait for healthy feed and start the accounts.
+Wallet F tests AMD (range, sweep, expansion and confirmed entry), G tests
+an ICT-inspired swing sweep, displacement and FVG setup. A–E are unchanged;
+F/G include premium/discount entry filtering and separate statistics.
+Use the same ID when restarting. Omit `--telegram` if alerts are not
+configured. This is paper only; see README for exact rules and limitations.

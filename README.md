@@ -911,3 +911,59 @@ A process restart still requires manual resume: keep Termux/Python running,
 disable battery restrictions for it and preserve the same run ID and state folder.
 Recovery cannot monitor or fill simulated stops while the device is offline or
 the OS has killed the process. This is paper testing only.
+
+### AMD and ICT comparison (new seven-wallet paper run)
+
+After finishing the existing experiment, update the code and launch a new
+run ID. This does not modify old comparison files.
+
+```sh
+python compare.py --run-id amdict1 --amd-ict --reward-risk 2 --telegram
+```
+
+Use the same run ID to resume; do not combine `--amd-ict` with another
+layout flag. Omit `--telegram` without configured private alerts.
+Open the local comparison dashboard (default port 8081) and start the
+accounts after the public feed is healthy.
+
+A–E retain their exact strategies. F and G each start with 100 virtual USDT,
+use 2x leverage, 1% risk budget, the 80 USDT equity floor, the same
+seven-day deadline, quote scheduler, modeled fees/slippage, and ATR-based
+stop/target logic. Only the entry conditions differ.
+
+* **F – AMD:** 12 completed 5m accumulation candles (range at most 3 times
+  the mean of the latest 14 closed 5m true ranges, with at least two contacts
+  within 0.35 times that measure at each boundary); a wick through one range
+  boundary by more than 0.05 times that measure and a close back inside;
+  then a directional displacement candle within six bars, whose body
+  is at least 0.5 times that measure and whose close crosses the sweep
+  candle's opposite extreme. This is a proxy for the distribution phase,
+  not evidence of who caused price changes.
+* **G – ICT-inspired:** a wick sweep and close back across a pre-confirmed
+  5m swing liquidity level; the displacement candle within six bars must
+  close across the opposite swing level already confirmed before the sweep.
+  Swing pivots require two bars on each side; confirmation must precede
+  the sweep. This models a market structure shift, not the entire ICT
+  methodology.
+* Both require the sweep to fall within the most recent 16 closed 5m bars,
+  no subsequent touch of its extreme, a valid 5m FVG formed on or after
+  displacement with a subsequent rejection on the latest closed bar,
+  directional candle close, 15m directional structure and target room.
+  FVG criteria are the same as D/E. A new setup cannot reuse a consumed or
+  older sweep. Missing history or noncontiguous candles block entry.
+* Define the dealing range between the swept extreme and the expansion's
+  opposite extreme before the retest; long entries must be in the lower
+  (discount) half and short entries in the upper (premium) half. For G,
+  the 62–79% retracement (OTE-style zone) is a recorded supporting check,
+  not mandatory. The modeled executable quote must stay within 0.5 times
+  5m mean true range of the FVG near edge, the proper range half and target
+  room. There is no order placement at an unconfirmed zone.
+* The dashboard shows current phase, sweep, displacement, FVG, dealing
+  range, equilibrium, potential retest fill band and individual check
+  results for each direction. Entry snapshots and Telegram alerts identify
+  F/G; net P&L, trade count, costs, win rate, and drawdown are separate.
+
+These are fixed, experimental pattern interpretations using completed
+candles and public data. They cannot establish market manipulation or
+guarantee profitability; strict confluence may result in very few trades.
+Funding and real execution effects are not included in this paper model.

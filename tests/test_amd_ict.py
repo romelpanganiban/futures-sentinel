@@ -90,6 +90,42 @@ class AmdIctTests(unittest.TestCase):
         for bad in (h[-20:],h[:-3]+h[-2:]):
             self.assertTrue(all(not m["ready"] for m in analyze_amd_ict(bad,c).values()))
 
+    def test_display_timeframes_keep_strategy_and_state_unchanged(self):
+        t=self.t
+        h,_,meta=self.row()
+        original=t.run.path.read_bytes()
+        calls=len(t.market.calls)
+        cached=deepcopy(t.r.histories)
+        for period in (300,900,1800,3600,14400):
+            chart=t.run.chart(SYMS[0],period)
+            self.assertEqual(chart["bar_seconds"],period)
+            self.assertEqual(chart["amd_ict"],meta["amd_ict"])
+            self.assertLessEqual(len(chart["candles"]),60)
+            for bar in chart["candles"]:
+                sources=[b for b in h if bar["time"]<=b["time"]<bar["time"]+period]
+                self.assertEqual(len(sources),period//300)
+                self.assertEqual(bar["high"],max(b["high"] for b in sources))
+                self.assertEqual(bar["low"],min(b["low"] for b in sources))
+                self.assertEqual(bar["close"],sources[-1]["close"])
+            if chart["candles"]:
+                end=chart["candles"][-1]["time"]+period
+                self.assertLessEqual(end,h[-1]["time"]+300)
+                for phase in chart["amd_distribution"].values():
+                    self.assertLessEqual(phase["end"],end)
+            else:
+                self.assertFalse(chart["display_fresh"])
+        chart=t.run.chart(SYMS[0],300)
+        dist=chart["amd_distribution"]["long"]
+        setup=meta["amd_ict"]["amd"]["setups"]["long"]
+        self.assertEqual(dist["formed"],setup["displacement"]["time"])
+        self.assertEqual(dist["end"],h[-1]["time"]+300)
+        self.assertEqual(dist["upper"],max(b["high"] for b in h if b["time"]>=dist["formed"]))
+        self.assertEqual(t.run.path.read_bytes(),original)
+        self.assertEqual(len(t.market.calls),calls)
+        self.assertEqual(t.r.histories,cached)
+        for invalid in (60,0,True,"900"):
+            with self.assertRaises(ValueError):t.run.chart(SYMS[0],invalid)
+
     def test_quote_guard_both_directions(self):
         for side,h in [("LONG",setup_history()),("SHORT",mirrored(setup_history()))]:
             _,c,models=analysis(h)

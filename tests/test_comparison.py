@@ -446,6 +446,12 @@ class ComparisonTests(unittest.TestCase):
             code,chart=call("GET","/api/comparison/chart?symbol=BTC_USDT",auth)
             self.assertEqual(code,200)
             self.assertEqual(json.loads(chart)["candles"],[])
+            for period in (300,900,1800,3600,14400):
+                code,body=call("GET",f"/api/comparison/chart?symbol=BTC_USDT&timeframe={period}",auth)
+                self.assertEqual(code,200)
+                self.assertEqual(json.loads(body)["bar_seconds"],period)
+            for invalid in ("60","1h","", "300&timeframe=900","300&extra=1"):
+                self.assertEqual(call("GET",f"/api/comparison/chart?symbol=BTC_USDT&timeframe={invalid}",auth)[0],400)
             self.assertEqual(call("GET","/api/comparison/chart?symbol=../secret",auth)[0],400)
             self.assertEqual(call("GET","/api/comparison/plan?account=smc&symbol=BTC_USDT&signal=1",auth)[0],400)
             code,page=call("GET","/",auth)

@@ -48,6 +48,29 @@ BALANCE = 100.0
 FLOOR = 80.0
 
 
+CHART_PERIODS = (300, 900, 1800, 3600, 14400)
+
+
+def display_amd_distribution(history, model, bars, period):
+    """Visual-only observed expansion bounds, never strategy gates or future prices."""
+    if not bars or not model:
+        return {}
+    result = {}
+    chart_end = bars[-1]["time"] + period
+    for side, setup in model.get("setups", {}).items():
+        displacement = (setup or {}).get("displacement")
+        if not displacement:
+            continue
+        start = displacement["time"]
+        observed = [b for b in history if start <= b["time"] and b["time"] + 300 <= chart_end]
+        if observed and observed[0]["time"] == start and all(
+                b["time"] - a["time"] == 300 for a, b in zip(observed, observed[1:])):
+            result[side] = dict(formed=start, end=observed[-1]["time"]+300,
+                                lower=min(b["low"] for b in observed),
+                                upper=max(b["high"] for b in observed))
+    return result
+
+
 def price_action(history, chart, extra):
     """Five research gates plus a closed 5m directional confirmation.
     Independent of RSI/EMA; both new strategies use exactly these gates.
@@ -764,7 +787,7 @@ class PaperComparison:
                 return refuse(503, self.storage_error or "Could not save comparison state.")
             return 200, {"ok": True, "mode": "PAPER"}
 
-    def chart(self,symbol):
+    def chart(self,symbol,timeframe=None):
         """Read only the selected cached market; no additional network call."""
         with self.lock:
             if not valid_feed_symbol("mexc",symbol):
@@ -773,11 +796,18 @@ class PaperComparison:
             row=self.runner.rows.get(symbol,{})
             a=row.get("analysis",{})
             meta=a.get("timeframes",{})
-            # Only completed aggregated bars; do not build missing candles.
-            bars=h[-60:] if self.flexible else aggregate(h[-(60*3+3):],900)[-60:]
+            # Display settings are read-only; never modify the scanner or gates.
+            period=(300 if self.flexible else 900) if timeframe is None else timeframe
+            if type(period) is not int or period not in CHART_PERIODS:
+                raise ValueError("Unsupported chart timeframe.")
+            # Only completed aggregates; never synthesize missing or partial bars.
+            bars=h[-60:] if period==300 else aggregate(h,period)[-60:]
             now=self.clock()
-            return {"symbol":symbol,"candles":deepcopy(bars),"bar_seconds":300 if self.flexible else 900,
-                "fresh":bool(h and row.get("time")==int(now)//300*300-300 and not row.get("error") and not self.runner.shared_error(now)),
+            fresh=bool(h and row.get("time")==int(now)//300*300-300 and not row.get("error") and not self.runner.shared_error(now))
+            return {"symbol":symbol,"candles":deepcopy(bars),"bar_seconds":period,
+                "amd_distribution":display_amd_distribution(h,(meta.get("amd_ict") or {}).get("amd"),bars,period),
+                "fresh":fresh,
+                "display_fresh":bool(fresh and bars and bars[-1]["time"]==int(now)//period*period-period),
                 "signal":row.get("signal","Waiting for candles"),"chart":deepcopy(meta.get("chart_research")),
                 "extra":deepcopy(meta.get("chart_extra")),"enhanced_signal":meta.get("enhanced_signal","HOLD"),
                 "standalone_signal":meta.get("standalone_signal","HOLD"),"hybrid_signal":meta.get("hybrid_signal","HOLD"),
@@ -801,6 +831,7 @@ class PaperComparison:
                             "exit":record.get("exit")}
                     return {"symbol":symbol,"candles":deepcopy(p["candles"]),"archived":True,
                             "bar_seconds":p.get("bar_seconds",900),"flexible":deepcopy(p.get("flexible")), "amd_ict":deepcopy(p.get("amd_ict")),
+                            "amd_distribution":display_amd_distribution(p["candles"],(p.get("amd_ict") or {}).get("amd"),p["candles"],300) if p.get("bar_seconds")==300 else {},
                             "signal_time":signal,"signal":p["side"],"chart":deepcopy(p["chart"]),
                             "extra":deepcopy(p["extra"]),"enhanced_signal":"Archived plan",
                             "positions":[levels],"outcome":record.get("pnl")}

@@ -75,7 +75,7 @@ function allText(n){return [n.textContent,...n.children.map(allText)].join(' ');
   assert.match(allText(nodes.wallets.children[1]),/14 checks/);
   assert.match(allText(nodes['telegram-facts']),/Enabled/);
   assert.match(nodes['variant-note'].textContent,/Enhanced B requires/);
-  ctx.chartFixture={symbol:'STRK_USDT',archived:true,signal_time:1000,outcome:1,candles:[{time:100,open:1,high:1.1,low:.9,close:1.05}],chart:{gaps:{long:{lower:.9,upper:1,formed:1000,near:true}}},extra:{},positions:[],enhanced_signal:'Archived plan'};
+  ctx.chartFixture={symbol:'STRK_USDT',archived:true,signal_time:1000,outcome:1,candles:[{time:100,open:1,high:1.1,low:.9,close:1.05}],chart:{gaps:{long:{lower:.9,upper:1,formed:900,near:true}}},extra:{},positions:[],enhanced_signal:'Archived plan'};
   // Exercise the candle and zone plotting code with a deterministic canvas.
   const labels=[],rects=[];const canvas=nodes['market-chart'];canvas.getBoundingClientRect=()=>({width:500,height:300});
   const drawing={fillText:(x)=>labels.push(String(x)),measureText:x=>({width:String(x).length*5}),
@@ -85,10 +85,12 @@ function allText(n){return [n.textContent,...n.children.map(allText)].join(' ');
   vm.runInContext('renderMarketChart(chartFixture)',ctx);
   assert.match(nodes['market-chart-status'].textContent,/Saved entry snapshot/);
   assert.match(allText(nodes['overlay-list']),/LONG 15m FVG/);
-  assert.ok(!labels.some(v=>v.includes('FVG')));
+  assert.ok(labels.some(v=>v.includes('FVG')));
+  assert.equal(nodes['chart-timeframe'].disabled,true);
+  assert.equal(nodes['chart-timeframe'].value,'900');
   assert.match(nodes['market-chart-heading'].textContent,/15m/);
   assert.ok(rects.some(r=>r.alpha<.2));
-  assert.equal(rects.at(-1).alpha,1);
+  assert.ok(rects.some(r=>r.alpha===1));
   state.wallets.push({...base,id:'hybrid',name:'Hybrid RSI / EMA + SMC',checks:15});
   state.experiment.smc_variant='three-way';state.wallets[1].name='Standalone SMC / FVG';state.wallets[1].checks=6;
   state.scan.standalone_signals=5;state.scan.hybrid_signals=2;
@@ -123,7 +125,7 @@ function allText(n){return [n.textContent,...n.children.map(allText)].join(' ');
   assert.match(allText(nodes['scan-stats']),/D flexible SMC signals 8/);
   assert.match(allText(nodes['scan-stats']),/F AMD signals 2/);
   assert.match(allText(nodes['scan-stats']),/G ICT signals 3/);
-  ctx.chartFixture={...ctx.chartFixture,amd_ict:{amd:{signal:'LONG',setups:{long:{
+  ctx.chartFixture={...ctx.chartFixture,amd_distribution:{long:{lower:.8,upper:1.1,formed:500,end:1300}},amd_ict:{amd:{signal:'LONG',setups:{long:{
     phase:'Entry zone confirmed',accumulation:{low:.85,high:.95,start:100,end:200},
     sweep:{level:.85,extreme:.8,time:200},displacement:{time:500,close:1.1,level:.97},
     gap:{lower:.95,upper:1,formed:600,near:true},entry_band:{lower:1,upper:1.02},
@@ -132,19 +134,23 @@ function allText(n){return [n.textContent,...n.children.map(allText)].join(' ');
   vm.runInContext('renderMarketChart(chartFixture)',ctx);
   assert.match(allText(nodes['overlay-list']),/F LONG entry FVG/);
   assert.match(allText(nodes['overlay-list']),/F LONG equilibrium/);
-  assert.ok(!labels.some(v=>v.includes('FVG')||v.includes('equilibrium')));
+  assert.ok(labels.some(v=>v.includes('FVG')));
+  for(const name of ['Accumulation','Manipulation','Distribution','equilibrium','SSL sweep'])assert.ok(labels.some(v=>v.includes(name)),name);
   // Overlapping zones remain transparent; candle bodies are the last
-  // fully opaque layer, with no overlaid text.
+  // fully opaque below the separate annotation labels.
   rects.length=0;vm.runInContext('drawMarket(chartFixture)',ctx);
   assert.ok(rects.filter(r=>r.alpha<.2).length>=3);
-  assert.ok(rects.slice(-4).every(r=>r.alpha===1));
+  assert.equal(rects.filter(r=>r.alpha===1).length,4);
+  const layout=canvas.chartLabelLayout;
+  assert.ok(layout.length>=7);
+  for(let i=0;i<layout.length;i++)for(let j=i+1;j<layout.length;j++){const a=layout[i],b=layout[j];assert.ok(a.x+a.w<=b.x||b.x+b.w<=a.x||a.y+a.h<=b.y||b.y+b.h<=a.y,'labels must not overlap');}
   const key=nodes['overlay-list'],amdGap=key.children.find(n=>allText(n).includes('F LONG entry FVG'));
   assert.ok(amdGap);
   rects.length=0;amdGap.handlers.click();
   assert.equal(amdGap['aria-pressed'],'true');
   assert.equal(key.children.find(n=>allText(n).includes('F LONG entry FVG')),amdGap);
   assert.equal(nodes['clear-overlay'].hidden,false);
-  assert.equal(rects.filter(r=>r.alpha<.2).length,1);
+  assert.equal(rects.filter(r=>r.alpha<=.2).length,1);
   vm.runInContext('renderMarketChart(chartFixture)',ctx);
   assert.equal(amdGap['aria-pressed'],'true');
   amdGap.handlers.click();
@@ -161,6 +167,24 @@ function allText(n){return [n.textContent,...n.children.map(allText)].join(' ');
   assert.match(allText(nodes['market-chart-facts']),/F LONG phase Entry zone confirmed/);
   assert.match(allText(nodes['market-chart-facts']),/F LONG retest fill band/);
   assert.match(allText(nodes['market-chart-facts']),/F LONG entry half Discount/);
+  // A phone-sized chart must still show every selected annotation without overlap.
+  canvas.getBoundingClientRect=()=>({width:334,height:320});
+  labels.length=0;vm.runInContext('drawMarket(chartFixture)',ctx);
+  assert.ok(labels.some(v=>v.includes('Distribution')));
+  const mobile=canvas.chartLabelLayout;assert.equal(mobile.length,layout.length);
+  for(let i=0;i<mobile.length;i++)for(let j=i+1;j<mobile.length;j++){const a=mobile[i],b=mobile[j];assert.ok(a.x+a.w<=b.x||b.x+b.w<=a.x||a.y+a.h<=b.y||b.y+b.h<=a.y,'mobile label collision');}
+  // Select actual completed candle periods; display-only GET, independent of overlays.
+  nodes['chart-market'].value='ZEC_USDT';
+  ctx.fetch=async(url,options)=>{calls.push([url,options]);return {ok:true,json:async()=>({...ctx.chartFixture,symbol:'ZEC_USDT',archived:false,bar_seconds:3600})};};
+  vm.runInContext('liveChart()',ctx);await new Promise(r=>setImmediate(r));
+  nodes['chart-timeframe'].value='3600';nodes['chart-timeframe'].handlers.change();
+  await new Promise(r=>setImmediate(r));
+  assert.match(calls.at(-1)[0],/symbol=ZEC_USDT&timeframe=3600$/);
+  assert.match(nodes['market-chart-heading'].textContent,/1h/);
+  assert.match(nodes['market-chart-status'].textContent,/completed 1h bars/);
+  assert.equal(nodes['chart-timeframe'].disabled,false);
+  vm.runInContext("drawMarket(marketChart)",ctx);
+  assert.equal(nodes['chart-timeframe'].value,'3600');
   state.read_only=true;state.experiment.stopped_at=null;state.experiment.completed_at=null;
   state.wallets.forEach(w=>w.paused=false);
   vm.runInContext('render(fixture)',ctx);

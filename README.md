@@ -763,12 +763,19 @@ candles are fabricated. Older trades keep their actual outcome and have
 Unknown for unrecorded entry conditions; they cannot acquire historical
 chart snapshots retrospectively.
 
-The **FVG & SMC chart** can inspect any cached eligible perpetual market:
-closed 15m candles, bullish/bearish active FVG, nearest support/resistance,
-liquidity sweeps, active order blocks, and open simulated trade levels.
-Live charts are local reads of the existing scanner cache, with freshness
-status; they do not cause additional exchange requests. Archived entry
-charts are separate from live price analysis.
+The **Market structure & entry chart** can inspect any cached eligible
+perpetual market. Select **5m, 15m, 30m, 1h or 4h** completed candles;
+higher timeframes use only contiguous, complete 5m aggregates, so 4h
+may initially have fewer bars. The selector changes the view only:
+strategy signals and overlays still use the original 5m/15m analysis.
+The overlay selector filters transparent AMD accumulation, sweep and observed
+distribution zones, ICT structure shifts, FVG, support/resistance, order
+blocks and simulated trade levels. Labels are placed near the shapes or
+in separate annotation space when crowded; select a key item to isolate it.
+AMD shapes depict detected price patterns, not proof of deliberate manipulation.
+Charts are local reads of the existing scanner cache, with freshness and last
+completed close shown; they do not cause additional exchange requests.
+Saved entry charts use their original timeframe and recorded observations.
 
 **Existing comparison runs retain their original strategy, balances and
 deadline.** The new rules are shadow observations in `week1` and other

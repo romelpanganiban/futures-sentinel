@@ -362,11 +362,12 @@ def make_server(bot, password, port=8080, *, comparison=False, remote_host=None)
                 self.respond(200, status)
             elif comparison and urlsplit(self.path).path=="/api/comparison/chart":
                 try:
-                    query=parse_qs(urlsplit(self.path).query,strict_parsing=True,max_num_fields=1)
-                    if set(query)!={"symbol"} or len(query["symbol"])!=1:raise ValueError()
-                    self.respond(200,bot.chart(query["symbol"][0]))
+                    query=parse_qs(urlsplit(self.path).query,strict_parsing=True,keep_blank_values=True,max_num_fields=2)
+                    if set(query) not in ({"symbol"},{"symbol","timeframe"}) or any(len(v)!=1 for v in query.values()):raise ValueError()
+                    period=int(query["timeframe"][0]) if "timeframe" in query else None
+                    self.respond(200,bot.chart(query["symbol"][0],period))
                 except ValueError:
-                    self.respond(400,{"error":"Select a valid MEXC perpetual market."})
+                    self.respond(400,{"error":"Select a valid MEXC perpetual market and chart timeframe."})
             elif comparison and urlsplit(self.path).path=="/api/comparison/plan":
                 try:
                     query=parse_qs(urlsplit(self.path).query,strict_parsing=True,max_num_fields=3)

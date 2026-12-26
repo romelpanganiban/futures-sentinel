@@ -118,7 +118,12 @@ class RemoteComparisonTests(unittest.TestCase):
         t.advance_quote()
         open_state=compare_snapshot()
         self.assertTrue(all(w["position"] for w in open_state["wallets"][-2:]))
-        self.assertEqual(self.call(self.view,"GET","/api/comparison/chart?symbol="+SYMS[0],remote)[0],200)
+        for period in (300, 900, 1800, 3600, 14400):
+            path=f"/api/comparison/chart?symbol={SYMS[0]}&timeframe={period}"
+            code,_,body=self.call(self.view,"GET",path,remote)
+            self.assertEqual(code,200)
+            self.assertEqual(json.loads(body)["bar_seconds"],period)
+            self.assertEqual(body,self.call(self.pc,"GET",path,self.basic)[2])
         target=t.f.s["position"]["target"]
         t.market.books[SYMS[0]]=book(t.now+1,target+.01,target+.02)
         t.advance_quote()

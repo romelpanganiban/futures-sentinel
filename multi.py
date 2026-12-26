@@ -7,8 +7,8 @@ from engine import PaperEngine, Rules, analyze_features, ema
 
 
 def aggregate(history, period):
-    if period not in (900,3600):
-        raise ValueError("Aggregate period must be 15m or 1h")
+    if period not in (900,1800,3600,14400):
+        raise ValueError("Aggregate period must be 15m, 30m, 1h or 4h")
     groups={}
     for bar in history:
         bucket=bar["time"]//period*period

@@ -44,9 +44,9 @@ select{font:inherit;background:#101923;color:var(--text);border:1px solid var(--
 <section class="panel">
 <div class="topline"><h2 id="market-chart-heading">Market structure &amp; entry chart</h2><label class="chart-control">Market <select id="chart-market"><option value="">Waiting for markets</option></select></label><button type="button" id="live-chart" hidden>Return to live chart</button></div>
 <p id="market-chart-status" class="muted">Waiting for cached completed candles.</p>
-<div class="chart-options"><label class="chart-control">Overlays <select id="chart-layer"><option value="all">All overlays</option><option value="structure">15m structure</option><option value="entry">5m entry zones</option><option value="amd">F · AMD</option><option value="ict">G · ICT</option><option value="trade">Paper trade levels</option><option value="none">Candles only</option></select></label><button type="button" id="clear-overlay" hidden>Show all in layer</button></div>
-<canvas id="market-chart" class="technical-chart" role="img" aria-label="Selected market candlesticks, FVG and order-block zones, liquidity sweeps and trade levels"></canvas>
-<p id="overlay-caption" class="muted overlay-caption">Select an overlay below to isolate it on the chart. Rectangles are translucent; candles stay in front.</p>
+<div class="chart-options"><label class="chart-control">Timeframe <select id="chart-timeframe"><option value="">Strategy default</option><option value="300">5m</option><option value="900">15m</option><option value="1800">30m</option><option value="3600">1h</option><option value="14400">4h</option></select></label><label class="chart-control">Overlays <select id="chart-layer"><option value="all">All overlays</option><option value="structure">15m structure</option><option value="entry">5m entry zones</option><option value="amd">F · AMD</option><option value="ict">G · ICT</option><option value="trade">Paper trade levels</option><option value="none">Candles only</option></select></label><button type="button" id="clear-overlay" hidden>Show all in layer</button></div>
+<canvas id="market-chart" class="technical-chart" role="img" aria-label="Selected market candlesticks with labeled accumulation, sweep, distribution, FVG, order blocks and trade levels"></canvas>
+<p id="overlay-caption" class="muted overlay-caption">Labels stay near their zones; crowded labels move to the annotation area. Select a label below to isolate its overlay.</p>
 <div id="overlay-list" class="overlay-list" aria-label="Chart overlays and price levels"></div>
 <div id="market-chart-facts" class="facts"></div>
 <p class="muted" id="variant-note">Liquidity sweep and order block are observations in classic runs; only a new enhanced run requires both.</p>
@@ -69,10 +69,11 @@ const signed=n=>n==null?'—':(n>0?'+':'')+money(n);
 const percent=n=>n==null?'—':Number(n).toFixed(1)+'%';
 const price=n=>n==null?'—':Number(n).toLocaleString('en-US',{maximumFractionDigits:8});
 const date=t=>!t?'—':new Date(t*1000).toLocaleString();
+const timeframeName=seconds=>({300:'5m',900:'15m',1800:'30m',3600:'1h',14400:'4h'}[seconds||900]||String(seconds)+'s');
 const accountLetter=id=>({baseline:'A',smc:'B',hybrid:'C',flex_smc:'D',flex_hybrid:'E',amd:'F',ict:'G'}[id]||id);
 const accountColor=id=>({baseline:'#80b6ff',smc:'#69e0b0',hybrid:'#c6a4ff',flex_smc:'#f2cc89',flex_hybrid:'#f0a1ca',amd:'#66d4dd',ict:'#e5bdff'}[id]||'#a3b3c3');
 const hue=n=>n>0?'positive':n<0?'negative':'';
-let last=null,busy=false,marketChart=null,marketKey='',marketRequest=0,archivedChart=false,overlayFocus=null,overlayLayer='all',chartContext='';
+let last=null,busy=false,marketChart=null,marketKey='',marketRequest=0,archivedChart=false,overlayFocus=null,overlayLayer='all',chartContext='',liveTimeframe='';
 function node(tag,content,cls){const e=document.createElement(tag);if(content!=null)e.textContent=content;if(cls)e.className=cls;return e;}
 function facts(host,rows){host.replaceChildren();for(const [label,value] of rows){const d=node('div');d.append(node('small',label),node('b',value));host.append(d);}}
 function renderWallet(w){
@@ -133,7 +134,7 @@ function planChartButton(account,plan){
   const b=node('button','View saved entry chart');b.type='button';b.addEventListener('click',()=>loadPlanChart(account,plan));return b;
 }
 async function loadPlanChart(account,plan){
-  archivedChart=true;const id=++marketRequest;el('live-chart').hidden=false;
+  archivedChart=true;const id=++marketRequest;el('live-chart').hidden=false;el('chart-timeframe').disabled=true;
   try{const r=await fetch('/api/comparison/plan?account='+encodeURIComponent(account)+'&symbol='+encodeURIComponent(plan.symbol)+'&signal='+encodeURIComponent(plan.signal_time),{cache:'no-store'});
     if(!r.ok)throw Error('plan');const c=await r.json();if(id!==marketRequest)return;renderMarketChart(c);el('market-chart').scrollIntoView?.({block:'center',behavior:'smooth'});
   }catch(e){if(id===marketRequest){marketChart=null;drawMarket(null);text('market-chart-status','Saved plan chart unavailable.');el('market-chart-facts').replaceChildren();}}
@@ -215,8 +216,8 @@ function marketOverlays(data){
   const bars=data?.candles||[],period=data?.bar_seconds||900,items=[];
   if(!bars.length)return items;
   const start=bars[0].time,end=bars.at(-1).time+period;
-  const zone=(id,layer,source,label,color)=>{if(source&&Number.isFinite(source.lower)&&Number.isFinite(source.upper)&&source.upper>=source.lower&&Number.isFinite(source.formed)&&source.formed<=end&&(source.end==null||source.end>start))items.push({...source,id,layer,label,color,kind:'zone'});};
-  const line=(id,layer,value,label,color)=>{if(Number.isFinite(value))items.push({id,layer,value,label,color,kind:'level'});};
+  const zone=(id,layer,source,label,color)=>{if(source&&Number.isFinite(source.lower)&&Number.isFinite(source.upper)&&source.upper>=source.lower&&Number.isFinite(source.formed)&&source.formed<end&&(source.end==null||source.end>start))items.push({...source,id,layer,label,color,kind:'zone'});};
+  const line=(id,layer,value,label,color,formed)=>{if(Number.isFinite(value)&&(formed==null||formed<end))items.push({id,layer,value,label,color,formed,kind:'level'});};
   const mark=(id,layer,source,label,color,offset)=>{if(source&&Number.isFinite(source.time)&&Number.isFinite(source.extreme)&&source.time+offset>=start&&source.time+offset<=end)items.push({...source,id,layer,label,color,offset,kind:'event'});};
   for(const side of ['long','short']){
     const tag=side.toUpperCase(),color=side==='long'?'#69e0b0':'#fb939c';
@@ -231,10 +232,20 @@ function marketOverlays(data){
     const letter=accountLetter(mode),color=accountColor(mode);
     for(const side of ['long','short']){
       const setup=model.setups?.[side];if(!setup)continue;
-      const tag=letter+' '+side.toUpperCase(),id=mode+'-'+side;
-      if(setup.accumulation&&setup.sweep)zone(id+'-range',mode,{lower:setup.accumulation.low,upper:setup.accumulation.high,formed:setup.accumulation.start,end:setup.accumulation.end},tag+' range',color);
-      mark(id+'-sweep',mode,setup.sweep,tag+' sweep',color,150);
-      if(setup.displacement)mark(id+'-expansion',mode,{time:setup.displacement.time,extreme:setup.displacement.close},tag+' expansion',color,150);
+      const tag=letter+' '+side.toUpperCase(),id=mode+'-'+side,amd=mode==='amd';
+      if(amd&&setup.accumulation)zone(id+'-range',mode,{lower:setup.accumulation.low,upper:setup.accumulation.high,formed:setup.accumulation.start,end:setup.accumulation.end},tag+' Accumulation','#69e0b0');
+      if(setup.sweep){
+        const sw=setup.sweep,liquidity=side==='long'?'SSL':'BSL';
+        if(amd&&Number.isFinite(sw.level)&&Number.isFinite(sw.extreme))zone(id+'-manipulation',mode,{lower:Math.min(sw.level,sw.extreme),upper:Math.max(sw.level,sw.extreme),formed:sw.time,end:sw.time+300},tag+' Manipulation','#fb939c');
+        mark(id+'-sweep',mode,sw,tag+' '+liquidity+' sweep','#fb939c',150);
+        line(id+'-liquidity',mode,sw.level,tag+' '+liquidity,color,setup.accumulation?.start??sw.time);
+      }
+      if(setup.displacement){
+        const d=setup.displacement;
+        if(amd)zone(id+'-distribution',mode,data.amd_distribution?.[side],tag+' Distribution','#f2cc89');
+        mark(id+'-expansion',mode,{time:d.time,extreme:d.close},tag+(amd?' Expansion':' MSS'),color,150);
+        if(!amd)line(id+'-mss',mode,d.level,tag+' MSS level',color,d.time);
+      }
       zone(id+'-gap',mode,setup.gap,tag+' entry FVG',color);
       line(id+'-equilibrium',mode,setup.dealing_range?.equilibrium,tag+' equilibrium',color);
     }
@@ -251,7 +262,7 @@ function renderOverlayKey(items){
   const host=el('overlay-list'),visible=currentOverlayItems(items);
   if(overlayFocus&&!visible.some(item=>item.id===overlayFocus))overlayFocus=null;
   const label=el('overlay-caption');
-  label.textContent=!visible.length?(overlayLayer==='none'?'Candles only · overlays hidden.':'No overlays for this layer in the visible candles.'):overlayFocus?'Showing '+visible.find(o=>o.id===overlayFocus).label+' only. Tap it again or use Show all in layer.':'Tap a label to isolate its transparent overlay; tap again to restore the layer.';
+  label.textContent=!visible.length?(overlayLayer==='none'?'Candles only · overlays hidden.':'No overlays for this layer in the visible candles.'):overlayFocus?'Showing '+visible.find(o=>o.id===overlayFocus).label+' only. Tap it again or use Show all in layer.':'Tap a label to isolate its transparent overlay; tap again to restore the layer. AMD phases show detected price patterns, not proven manipulation.';
   el('clear-overlay').hidden=!overlayFocus;
   // Retain focus and DOM nodes when a quote poll merely redraws the same key.
   const key=JSON.stringify(visible.map(o=>[o.id,o.label,o.color,o.kind,o.lower,o.upper,o.value,o.extreme]));
@@ -271,16 +282,51 @@ function renderOverlayKey(items){
   }
   Array.from(host.children).forEach((item,i)=>item.setAttribute('aria-pressed',String(overlayFocus===visible[i].id)));
 }
+function layoutChartLabels(ctx,anchors,obstacles,pad,right,top,bottom,plotRight){
+  const placed=[],overflow=[],overlap=(a,b)=>a.x<b.x+b.w+3&&a.x+a.w+3>b.x&&a.y<b.y+b.h+3&&a.y+a.h+3>b.y;
+  for(const a of anchors){
+    const label=a.item.label,w=Math.ceil(ctx.measureText(label).width)+12,h=19;
+    // Prefer the nearest clear edge of a region, then other adjacent space.
+    const clamped=x=>Math.max(pad+2,Math.min(right-w-2,x));
+    const locations=[];
+    for(const delta of [0,22,44,66,88,110,132]){
+      locations.push([clamped(a.x-w/2),a.y-h-7-delta],[clamped(a.x-w/2),a.y+7+delta],
+        [clamped(a.x+8),a.y-h/2-delta],[clamped(a.x-w-8),a.y-h/2+delta]);
+      if(right-plotRight>=w+8)locations.push([plotRight+6,a.y-h/2+delta],[plotRight+6,a.y-h/2-delta]);
+      // Search nearby horizontal whitespace, especially on narrow charts.
+      for(const dx of [-45,45,-90,90])locations.push([clamped(a.x-w/2+dx),a.y-h-7-delta],[clamped(a.x-w/2+dx),a.y+7+delta]);
+    }
+    const position=locations.map(([x,y])=>({x,y,w,h})).find(r=>r.x>=pad&&r.x+r.w<=right&&r.y>=top&&r.y+r.h<=bottom&&!obstacles.some(b=>overlap(r,b))&&!placed.some(b=>overlap(r,b)));
+    if(position)placed.push({...a,ax:a.x,ay:a.y,...position,label,w,h});
+    else overflow.push({...a,label,w,h});
+  }
+  // A separate, wrapped annotation rail prevents label collisions even when
+  // many zones occupy the same prices or the phone screen is narrow.
+  let railX=pad,railY=bottom+37;
+  for(const a of overflow){
+    const w=Math.min(a.w,right-pad),label=a.label;
+    if(railX+w>right&&railX>pad){railX=pad;railY+=24;}
+    placed.push({...a,ax:a.x,ay:a.y,x:railX,y:railY,w,h:19,label,rail:true});
+    railX+=w+5;
+  }
+  return {labels:placed,height:overflow.length?railY+26:bottom+30};
+}
 function drawMarket(data){
   const canvas=el('market-chart'),rect=canvas.getBoundingClientRect(),dpr=window.devicePixelRatio||1;
   const items=marketOverlays(data);
   renderOverlayKey(items);
   if(rect.width<20)return;
-  canvas.width=Math.floor(rect.width*dpr);canvas.height=Math.floor(rect.height*dpr);
+  const w=rect.width,h=w<500?320:400,canvasRight=w-10,top=16,bottom=h-30;
+  const bars=data?.candles||[],visible=currentOverlayItems(items).filter(o=>!overlayFocus||overlayFocus===o.id);
+  // Wide screens get a slim right-side annotation gutter; mobile retains
+  // the full candle width and wraps any overflow below the plot.
+  const right=canvasRight-(w>=780&&visible.length>=5?Math.min(200,w*.20):0);
+  const sizeCanvas=height=>{canvas.style.height=height+'px';canvas.width=Math.floor(w*dpr);canvas.height=Math.floor(height*dpr);};
+  sizeCanvas(h);
   const ctx=canvas.getContext('2d');ctx.scale(dpr,dpr);
-  const bars=data?.candles||[],w=rect.width,h=rect.height,right=w-10,top=16,bottom=h-30;
+  canvas.chartLabelLayout=[];
   if(!bars.length){ctx.fillStyle='#a3b3c3';ctx.font='13px system-ui';ctx.fillText('Waiting for completed candles',12,35);return;}
-  const period=data.bar_seconds||900,visible=currentOverlayItems(items).filter(o=>!overlayFocus||overlayFocus===o.id);
+  const period=data.bar_seconds||900;
   const zones=visible.filter(o=>o.kind==='zone'),lines=visible.filter(o=>o.kind==='level'),marks=visible.filter(o=>o.kind==='event');
   const values=bars.flatMap(b=>[b.high,b.low]).concat(zones.flatMap(z=>[z.lower,z.upper]),lines.map(l=>l.value),marks.map(m=>m.extreme)).filter(Number.isFinite);
   const lo=Math.min(...values),hi=Math.max(...values),span=Math.max(hi-lo,hi*.001,1e-12),min=lo-span*.06,max=hi+span*.06;
@@ -291,37 +337,64 @@ function drawMarket(data){
   const pad=Math.min(w*.30,Math.max(48,...ticks.map(v=>ctx.measureText(labelPrice(v)).width+12)));
   const headroom=w<500?12:24;
   const x=t=>pad+(t-start)/(end-start)*(right-pad-headroom),y=v=>bottom-(v-min)/(max-min)*(bottom-top);
+  const bounds=z=>{const left=Math.max(pad,Math.min(right,x(z.formed))),r=z.end==null?right:Math.max(left,Math.min(right,x(z.end)));return [left,y(z.upper),r-left,Math.max(1,y(z.lower)-y(z.upper))];};
+  const width=Math.max(1.5,Math.min(12,(right-pad-headroom)/(bars.length+1)*.7));
+  const obstacles=bars.map(b=>({x:x(b.time+period/2)-width/2-1,y:y(b.high)-1,w:width+2,h:y(b.low)-y(b.high)+2}));
+  // Give the AMD phases first choice of clear space. Distribution labels
+  // anchor inside the observed expansion, not at an unrelated price.
+  const phaseOrder=z=>z.id.includes('-range')?0:z.id.includes('-manipulation')?1:z.id.includes('-distribution')?2:3;
+  const anchors=[...zones.slice().sort((a,b)=>phaseOrder(a)-phaseOrder(b)).map(item=>{const [l,t,bw,bh]=bounds(item);return {item,x:l+bw/2,y:t+(item.id.includes('-distribution')?bh/2:Math.min(bh/2,9))};}),
+    ...marks.map(item=>({item,x:Math.max(pad,Math.min(right,x(item.time+item.offset))),y:y(item.extreme)})),
+    ...lines.map(item=>({item,x:right-8,y:y(item.value)}))];
+  ctx.font='600 11px system-ui';
+  const layout=layoutChartLabels(ctx,anchors,obstacles,pad,canvasRight,top,bottom,right);
+  if(layout.height>h){sizeCanvas(layout.height);ctx.scale(dpr,dpr);}
+  ctx.font=(w<500?'11':'12')+'px system-ui';
   ctx.fillStyle='#c0cedb';ctx.strokeStyle='#2a3947';ctx.lineWidth=1;
   for(const v of ticks){const yy=y(v);ctx.beginPath();ctx.moveTo(pad,yy);ctx.lineTo(right,yy);ctx.stroke();ctx.fillText(labelPrice(v),1,yy+4);}
   // Paint all fills first, then outlines and levels. Low opacity and a
   // foreground candle pass keep real bodies/wicks visible even in overlaps.
-  const bounds=z=>{const left=Math.max(pad,Math.min(right,x(z.formed))),r=z.end==null?right:Math.max(left,Math.min(right,x(z.end)));return [left,y(z.upper),r-left,Math.max(1,y(z.lower)-y(z.upper))];};
-  for(const z of zones){ctx.globalAlpha=overlayFocus ? .18 : .09;ctx.fillStyle=z.color;ctx.fillRect(...bounds(z));}
+  for(const z of zones){ctx.globalAlpha=overlayFocus ? .20 : z.id.includes('-range')||z.id.includes('-manipulation')||z.id.includes('-distribution') ? .15 : .09;ctx.fillStyle=z.color;ctx.fillRect(...bounds(z));}
   for(const z of zones){ctx.globalAlpha=overlayFocus ? .9 : .56;ctx.strokeStyle=z.color;ctx.lineWidth=overlayFocus?1.5:1;ctx.strokeRect(...bounds(z));}
   ctx.globalAlpha=overlayFocus ? .95 : .7;ctx.lineWidth=1;ctx.setLineDash([5,4]);
-  for(const l of lines){const yy=y(l.value);ctx.strokeStyle=l.color;ctx.beginPath();ctx.moveTo(pad,yy);ctx.lineTo(right,yy);ctx.stroke();}
+  for(const l of lines){const yy=y(l.value);ctx.strokeStyle=l.color;ctx.beginPath();ctx.moveTo(l.formed==null?pad:Math.max(pad,x(l.formed)),yy);ctx.lineTo(right,yy);ctx.stroke();}
   ctx.setLineDash([]);ctx.globalAlpha=1;
   for(const m of marks){const xx=x(m.time+m.offset),yy=y(m.extreme);if(xx<pad||xx>right)continue;ctx.strokeStyle=m.color;ctx.lineWidth=1.6;ctx.beginPath();ctx.arc(xx,yy,5,0,Math.PI*2);ctx.stroke();}
-  const width=Math.max(1.5,Math.min(12,(right-pad-headroom)/(bars.length+1)*.7));
-  // Candles are deliberately the final plot layer (fully opaque).
+  // Connect labels to their actual overlay; paths stay behind candle ink.
+  ctx.lineWidth=1;ctx.setLineDash([2,3]);ctx.globalAlpha=.45;
+  for(const l of layout.labels){ctx.globalAlpha=l.rail?.18:.55;ctx.strokeStyle=l.item.color;ctx.beginPath();ctx.moveTo(l.ax,l.ay);ctx.lineTo(Math.max(l.x+3,Math.min(l.x+l.w-3,l.ax)),l.rail?l.y:l.y+l.h/2);ctx.stroke();}
+  ctx.setLineDash([]);
+  // Opaque candles stay above rectangles and leader lines.
   ctx.lineWidth=1.25;ctx.globalAlpha=1;
   for(const b of bars){const xx=x(b.time+period/2),color=b.close>=b.open?'#69e0b0':'#fb939c';ctx.strokeStyle=color;ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(xx,y(b.high));ctx.lineTo(xx,y(b.low));ctx.stroke();ctx.fillRect(xx-width/2,Math.min(y(b.open),y(b.close)),width,Math.max(1.5,Math.abs(y(b.open)-y(b.close))));}
-  ctx.fillStyle='#c0cedb';ctx.fillText(new Date(start*1000).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}),pad,h-7);
-  const stamp=new Date(end*1000).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});ctx.fillText(stamp,right-ctx.measureText(stamp).width,h-7);
+  ctx.fillStyle='#c0cedb';
+  const dateOptions=period>=1800?{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}:{hour:'2-digit',minute:'2-digit'};
+  const stampWidth=(right-pad-8)/2;
+  ctx.fillText(new Date(start*1000).toLocaleString([],dateOptions),pad,h-7,stampWidth);
+  const stamp=new Date(end*1000).toLocaleString([],dateOptions);ctx.fillText(stamp,right-Math.min(stampWidth,ctx.measureText(stamp).width),h-7,stampWidth);
+  ctx.font='600 11px system-ui';
+  for(const l of layout.labels){
+    ctx.globalAlpha=.94;ctx.fillStyle='#101923';ctx.fillRect(l.x,l.y,l.w,l.h);
+    ctx.globalAlpha=1;ctx.strokeStyle=l.item.color;ctx.lineWidth=1;ctx.strokeRect(l.x,l.y,l.w,l.h);
+    ctx.fillStyle=l.item.color;ctx.fillText(l.label,l.x+6,l.y+13,l.w-12);
+  }
+  canvas.chartLabelLayout=layout.labels;
 }
 async function loadMarketChart(){
   if(archivedChart)return;
   const symbol=el('chart-market').value;if(!symbol)return;
-  const id=++marketRequest;
-  try{const r=await fetch('/api/comparison/chart?symbol='+encodeURIComponent(symbol),{cache:'no-store'});if(!r.ok)throw Error('chart');const c=await r.json();if(id!==marketRequest||symbol!==el('chart-market').value)return;renderMarketChart(c);
+  const timeframe=el('chart-timeframe').value||'',id=++marketRequest;
+  try{const r=await fetch('/api/comparison/chart?symbol='+encodeURIComponent(symbol)+(timeframe?'&timeframe='+encodeURIComponent(timeframe):''),{cache:'no-store'});if(!r.ok)throw Error('chart');const c=await r.json();if(id!==marketRequest||symbol!==el('chart-market').value||timeframe!==(el('chart-timeframe').value||''))return;renderMarketChart(c);
   }catch(e){if(id===marketRequest){marketChart=null;drawMarket(null);text('market-chart-status','Selected market chart unavailable.');el('market-chart-facts').replaceChildren();}}
 }
 function renderMarketChart(c){
-    const context=c.symbol+'|'+(c.archived?c.signal_time:'live');
+    const context=c.symbol+'|'+(c.archived?c.signal_time:'live')+'|'+(c.bar_seconds||900);
     if(context!==chartContext){chartContext=context;overlayFocus=null;}
     marketChart=c;drawMarket(c);
-    text('market-chart-heading','Market structure & entry chart · '+(c.bar_seconds===300?'5m':'15m'));
-    text('market-chart-status',c.symbol+' · '+(c.archived?'Saved entry snapshot '+date(c.signal_time)+(c.outcome==null?'':' · Result '+signed(c.outcome)):c.fresh?'Fresh completed candles':'Awaiting fresh analysis / cached data')+' · '+c.candles.length+' bars'+(c.bar_seconds===300?' · 5m':''));
+    el('chart-timeframe').disabled=!!c.archived;
+    if(c.archived)el('chart-timeframe').value=String(c.bar_seconds||900);
+    text('market-chart-heading','Market structure & entry chart · '+timeframeName(c.bar_seconds));
+    text('market-chart-status',c.symbol+' · '+(c.archived?'Saved entry snapshot '+date(c.signal_time)+(c.outcome==null?'':' · Result '+signed(c.outcome)):!c.candles.length?'Awaiting complete bars':c.fresh&&c.display_fresh!==false?'Fresh completed candles':'Awaiting fresh analysis / cached data')+' · '+c.candles.length+' completed '+timeframeName(c.bar_seconds)+' bars'+(c.archived?' · Original saved timeframe':' · Overlays use original 5m / 15m strategy analysis')+(c.candles.length?' · Last close '+date(c.candles.at(-1).time+(c.bar_seconds||900)):''));
     const zone=z=>z?price(z.lower)+' – '+price(z.upper)+(z.near?' · near':' · distant'):'None';
     const researchFacts=Object.entries(c.amd_ict||{}).flatMap(([mode,model])=>{
       const letter=accountLetter(mode),label=mode.toUpperCase();
@@ -357,7 +430,7 @@ async function control(action){
 el('resume').addEventListener('click',()=>control('resume'));el('pause').addEventListener('click',()=>control('pause'));el('finish').addEventListener('click',()=>control('finish'));
 el('chart-layer').addEventListener('change',()=>{overlayLayer=el('chart-layer').value;overlayFocus=null;drawMarket(marketChart);});
 el('clear-overlay').addEventListener('click',()=>{overlayFocus=null;drawMarket(marketChart);});
-function liveChart(){archivedChart=false;el('live-chart').hidden=true;loadMarketChart();}el('chart-market').addEventListener('change',liveChart);el('live-chart').addEventListener('click',liveChart);window.addEventListener('resize',()=>{if(last)draw(last);if(marketChart)drawMarket(marketChart);});refresh();setInterval(()=>{if(!busy)refresh();},2500);setInterval(()=>{if(!busy)loadMarketChart();},10000);
+function liveChart(){archivedChart=false;el('live-chart').hidden=true;el('chart-timeframe').disabled=false;el('chart-timeframe').value=liveTimeframe;overlayFocus=null;loadMarketChart();}el('chart-market').addEventListener('change',liveChart);el('chart-timeframe').addEventListener('change',()=>{if(!archivedChart){liveTimeframe=el('chart-timeframe').value;overlayFocus=null;marketChart=null;drawMarket(null);text('market-chart-status','Loading selected timeframe…');el('market-chart-facts').replaceChildren();loadMarketChart();}});el('live-chart').addEventListener('click',liveChart);window.addEventListener('resize',()=>{if(last)draw(last);if(marketChart)drawMarket(marketChart);});refresh();setInterval(()=>{if(!busy)refresh();},2500);setInterval(()=>{if(!busy)loadMarketChart();},10000);
 </script>
 </body>
 </html>

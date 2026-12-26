@@ -107,5 +107,41 @@ function allText(n){return [n.textContent,...n.children.map(allText)].join(' ');
   vm.runInContext('renderMarketChart(chartFixture)',ctx);
   assert.ok(labels.includes('LONG 5m FVG retest'));
   assert.match(allText(nodes['market-chart-facts']),/5m liquidity sweep \(optional\)/);
+  state.wallets.push({...base,id:'amd',name:'AMD',checks:8},{...base,id:'ict',name:'ICT',checks:7,supporting_checks:1});
+  state.experiment.smc_variant='amd-ict-v1';state.scan.research_signals={amd:2,ict:3};
+  vm.runInContext('render(fixture)',ctx);
+  assert.equal(nodes.wallets.children.length,7);
+  assert.match(allText(nodes.wallets.children[5]),/F · 8 checks/);
+  assert.match(allText(nodes.wallets.children[6]),/G · 7 checks \+ 1 optional/);
+  assert.match(allText(nodes['scan-stats']),/D flexible SMC signals 8/);
+  assert.match(allText(nodes['scan-stats']),/F AMD signals 2/);
+  assert.match(allText(nodes['scan-stats']),/G ICT signals 3/);
+  ctx.chartFixture={...ctx.chartFixture,amd_ict:{amd:{signal:'LONG',setups:{long:{
+    phase:'Entry zone confirmed',accumulation:{low:.85,high:.95,start:100,end:200},
+    sweep:{level:.85,extreme:.8,time:200},displacement:{time:500,close:1.1,level:.97},
+    gap:{lower:.95,upper:1,formed:600,near:true},entry_band:{lower:1,upper:1.02},
+    dealing_range:{low:.8,high:1.3,equilibrium:1.05,retracement:.6},premium_discount:true
+  }},checks:[{name:'AMD range sweep',long:true,short:false}]}}};
+  vm.runInContext('renderMarketChart(chartFixture)',ctx);
+  assert.ok(labels.includes('F LONG entry FVG'));
+  assert.ok(labels.includes('F LONG equilibrium'));
+  assert.match(allText(nodes['market-chart-facts']),/F LONG phase Entry zone confirmed/);
+  assert.match(allText(nodes['market-chart-facts']),/F LONG retest fill band/);
+  assert.match(allText(nodes['market-chart-facts']),/F LONG entry half Discount/);
+  state.read_only=true;state.experiment.stopped_at=null;state.experiment.completed_at=null;
+  state.wallets.forEach(w=>w.paused=false);
+  vm.runInContext('render(fixture)',ctx);
+  assert.equal(nodes['remote-note'].hidden,false);
+  assert.match(nodes['remote-note'].textContent,/Read-only phone view/);
+  assert.equal(nodes['run-controls'].hidden,true);
+  for(const id of ['resume','pause','finish'])assert.equal(nodes[id].disabled,true);
+  const remoteCalls=calls.length;
+  await vm.runInContext("control('pause')",ctx);
+  assert.equal(calls.length,remoteCalls);
+  delete state.read_only;
+  vm.runInContext('render(fixture)',ctx);
+  assert.equal(nodes['remote-note'].hidden,true);
+  assert.equal(nodes['run-controls'].hidden,false);
+  assert.equal(nodes.pause.disabled,false);
   console.log('Comparison UI harness passed: independent win rates, zero-trade placeholder, pause/resume requests, finish confirmation and final lock.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

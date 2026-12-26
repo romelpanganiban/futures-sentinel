@@ -1,6 +1,7 @@
 """Immutable comparison entry plans and closed-trade outcome attribution."""
 from copy import deepcopy
 from multi import aggregate
+from amd_ict import RESEARCH_FLAGS
 
 GROUPS = ("FVG nearby", "Structure bias", "Target room", "Liquidity sweep", "Order block nearby")
 FLEX_GROUPS = ("5m FVG retest", "5m liquidity sweep", "5m order block nearby")
@@ -48,7 +49,7 @@ def breakdown(trades):
              for symbol in symbols]
     markets.sort(key=lambda x:(-x["trades"],x["label"]))
     conditions=[]
-    for name in (*GROUPS, *(name for name in FLEX_GROUPS if any(name in (t.get("entry_plan") or {}).get("flags",{}) for t in trades))):
+    for name in (*GROUPS, *(name for name in (*FLEX_GROUPS,*RESEARCH_FLAGS) if any(name in (t.get("entry_plan") or {}).get("flags",{}) for t in trades))):
         for label,value in (("Pass",True),("Fail",False),("Unknown",None)):
             rows=[t for t in trades if (t.get("entry_plan") or {}).get("flags",{}).get(name) is value]
             conditions.append({"label":name,"result":label,**stats(rows)})

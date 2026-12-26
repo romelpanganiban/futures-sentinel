@@ -911,3 +911,145 @@ A process restart still requires manual resume: keep Termux/Python running,
 disable battery restrictions for it and preserve the same run ID and state folder.
 Recovery cannot monitor or fill simulated stops while the device is offline or
 the OS has killed the process. This is paper testing only.
+
+### AMD and ICT comparison (new seven-wallet paper run)
+
+After finishing the existing experiment, update the code and launch a new
+run ID. This does not modify old comparison files.
+
+```sh
+python compare.py --run-id amdict1 --amd-ict --reward-risk 2 --telegram
+```
+
+Use the same run ID to resume; do not combine `--amd-ict` with another
+layout flag. Omit `--telegram` without configured private alerts.
+Open the local comparison dashboard (default port 8081) and start the
+accounts after the public feed is healthy.
+
+A–E retain their exact strategies. F and G each start with 100 virtual USDT,
+use 2x leverage, 1% risk budget, the 80 USDT equity floor, the same
+seven-day deadline, quote scheduler, modeled fees/slippage, and ATR-based
+stop/target logic. Only the entry conditions differ.
+
+* **F – AMD:** 12 completed 5m accumulation candles (range at most 3 times
+  the mean of the latest 14 closed 5m true ranges, with at least two contacts
+  within 0.35 times that measure at each boundary); a wick through one range
+  boundary by more than 0.05 times that measure and a close back inside;
+  then a directional displacement candle within six bars, whose body
+  is at least 0.5 times that measure and whose close crosses the sweep
+  candle's opposite extreme. This is a proxy for the distribution phase,
+  not evidence of who caused price changes.
+* **G – ICT-inspired:** a wick sweep and close back across a pre-confirmed
+  5m swing liquidity level; the displacement candle within six bars must
+  close across the opposite swing level already confirmed before the sweep.
+  Swing pivots require two bars on each side; confirmation must precede
+  the sweep. This models a market structure shift, not the entire ICT
+  methodology.
+* Both require the sweep to fall within the most recent 16 closed 5m bars,
+  no subsequent touch of its extreme, a valid 5m FVG formed on or after
+  displacement with a subsequent rejection on the latest closed bar,
+  directional candle close, 15m directional structure and target room.
+  FVG criteria are the same as D/E. A new setup cannot reuse a consumed or
+  older sweep. Missing history or noncontiguous candles block entry.
+* Define the dealing range between the swept extreme and the expansion's
+  opposite extreme before the retest; long entries must be in the lower
+  (discount) half and short entries in the upper (premium) half. For G,
+  the 62–79% retracement (OTE-style zone) is a recorded supporting check,
+  not mandatory. The modeled executable quote must stay within 0.5 times
+  5m mean true range of the FVG near edge, the proper range half and target
+  room. There is no order placement at an unconfirmed zone.
+* The dashboard shows current phase, sweep, displacement, FVG, dealing
+  range, equilibrium, potential retest fill band and individual check
+  results for each direction. Entry snapshots and Telegram alerts identify
+  F/G; net P&L, trade count, costs, win rate, and drawdown are separate.
+
+These are fixed, experimental pattern interpretations using completed
+candles and public data. They cannot establish market manipulation or
+guarantee profitability; strict confluence may result in very few trades.
+Funding and real execution effects are not included in this paper model.
+
+### Check the PC comparison from an Android phone (same run, private view)
+
+Keep **one** comparison process running on your PC. The phone is a browser
+viewer, not a second bot. Both dashboards read the same in-memory experiment
+and the PC's existing `state/comparison/<run-id>.json`. The balances, open
+positions, trade history, win rates, chart snapshots, and seven-day deadline
+therefore match at the same update time. Do not start `compare.py` again on
+the phone, copy active state between devices, or use a different run ID.
+
+The optional phone listener is a separate loopback-only read-only HTTP
+backend. Tailscale Serve provides private HTTPS access; even a signed-in
+phone cannot start, pause, finish, or change any wallet. The regular PC
+dashboard remains control-capable at `http://127.0.0.1:8081`.
+No router port forwarding, public tunnel, Funnel, or public HTTP listener.
+
+1. Install [Tailscale for Windows](https://tailscale.com/docs/install/windows)
+   on the PC and [Tailscale for Android](https://tailscale.com/docs/install/android)
+   on the phone. Sign into your own private tailnet on both devices. Require
+   MagicDNS and HTTPS certificates for Serve. Do not use a workplace device
+   or network without authorization.
+2. On the PC, open PowerShell in the repository. Obtain its actual
+   Tailscale name (use the personal PC, not the phone):
+
+   ```powershell
+   $name = (tailscale status --json | ConvertFrom-Json).Self.DNSName.TrimEnd('.')
+   $name
+   ```
+
+3. Once the updated code is installed, launch the comparison **on the PC**.
+   Substitute your real existing run ID below if resuming. An existing
+   run does not need another layout or reward:risk flag; starting a new
+   run ID intentionally creates new wallets. Add `--telegram` if already
+   configured.
+
+   ```powershell
+   python compare.py --run-id amdict1 --remote-view-host $name --telegram
+   ```
+
+   For a brand-new seven-wallet AMD/ICT experiment only, include
+   `--amd-ict --reward-risk 2`. If you are already running a comparison,
+   gracefully stop it with Ctrl+C before restarting with the **same** ID.
+   Open positions, closed trades, equity, and the deadline are retained;
+   after a process restart, entries remain paused until the feed is healthy
+   and you explicitly resume eligible accounts on the PC. Do not press
+   Finish early merely to add the viewer.
+
+4. In a separate PC terminal, check `tailscale serve status` first to avoid
+   replacing an unrelated existing service on HTTPS port 443. If that
+   address is available, configure Serve to proxy **only** the read-only
+   backend (8082 by default), not the PC control port:
+
+   ```powershell
+   tailscale serve --bg --https=443 http://127.0.0.1:8082
+   ```
+
+   Follow Tailscale's HTTPS setup prompts. Open the resulting
+   `https://<your-PC-name>.<your-tailnet>.ts.net/` in Chrome on the phone,
+   with Tailscale connected. Sign into Sentinel as `owner` using the PC
+   dashboard password (16+ characters). The server checks the exact HTTPS
+   tailnet hostname and private Serve identity headers as well as its own
+   password session. Use an ordinary signed-in user device, not a tagged
+   node that lacks Serve user-identity headers.
+
+5. To stop sharing this viewer, turn off its Serve endpoint (only if that
+   endpoint is the Sentinel viewer). Never enable Tailscale Funnel.
+
+   ```powershell
+   tailscale serve --https=443 off
+   ```
+
+   Official [Serve documentation](https://tailscale.com/docs/reference/tailscale-cli/serve).
+   If you choose a different local `--remote-view-port`, forward that exact
+   port instead. Keep the browser URL on HTTPS port 443. Both local ports
+   remain bound to 127.0.0.1, and forwarded requests are refused on the
+   control listener.
+
+The PC must stay awake, connected to the internet, and running Sentinel and
+Tailscale. The phone can use Wi-Fi or mobile data and need not keep Termux
+running. Closing the phone browser does not stop or reset the experiment;
+opening it again displays the latest server state. If disconnected, the
+last rendered figures may be stale. After the PC restarts, use the same
+run ID, correct repository/state directory and remote-view flags, then
+resume on the PC; the existing state file remains authoritative. This is
+not automatic execution handoff or cloud backup and cannot keep trading
+when the PC is off. Do not put state files or passwords in Git.

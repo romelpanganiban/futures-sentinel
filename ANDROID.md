@@ -348,3 +348,16 @@ an ICT-inspired swing sweep, displacement and FVG setup. A–E are unchanged;
 F/G include premium/discount entry filtering and separate statistics.
 Use the same ID when restarting. Omit `--telegram` if alerts are not
 configured. This is paper only; see README for exact rules and limitations.
+
+### View the PC's running comparison from the phone
+
+If the bot runs on the PC, do **not** start a second bot on Android. Use
+the private read-only remote dashboard described in the README section
+"Check the PC comparison from an Android phone". Install Tailscale on both
+devices, sign into the same private tailnet, and have the PC owner set up
+Serve against the optional loopback viewer on port 8082. Open the PC's
+private HTTPS Serve address in Chrome on your phone and log in with the
+PC dashboard password. The phone reads the same running wallets and trade
+history, and cannot change account controls. Closing Chrome does not reset
+the PC experiment. The PC must remain running and online; if you restart
+Sentinel on the PC, use the exact same run ID and resume there.

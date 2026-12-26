@@ -22,7 +22,7 @@ from engine import Rules, day_at
 from market import describe_feed_error
 from mexc_smart import Contract, MexcQuote, QUOTE_INTERVAL
 from paper_accounts import atomic_json, scope_lease
-from phone import make_server
+from phone import make_server, validate_remote_host
 from portfolio import MexcPortfolioEngine, MexcPortfolioRunner
 from smart import MIN_VOLUME, QUOTE_AGE, SmartRunner
 from chart_extras import extra_analysis
@@ -871,11 +871,20 @@ def main():
     parser.add_argument("--flexible-smc",action="store_true",default=None,help="NEW run only: five wallets, strict vs flexible 5m FVG retest.")
     parser.add_argument("--amd-ict",action="store_true",default=None,help="NEW run only: seven wallets, including AMD and ICT paper research.")
     parser.add_argument("--telegram",action="store_true",help="Enable local private Telegram notifications.")
+    parser.add_argument("--remote-view-host",help="Optional exact PC Tailscale DNS name for a read-only HTTPS mirror.")
+    parser.add_argument("--remote-view-port",type=int,default=8082,help="Loopback-only read-only mirror port (default 8082).")
     args = parser.parse_args()
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}", args.run_id):
         parser.error("Run ID must be 1–48 letters, digits, underscores or hyphens.")
     if not 1 <= args.port <= 65535:
         parser.error("Invalid local port.")
+    if not 1 <= args.remote_view_port <= 65535 or (args.remote_view_host and args.remote_view_port==args.port):
+        parser.error("Remote view needs a different valid loopback port.")
+    if args.remote_view_host is not None:
+        try:
+            args.remote_view_host=validate_remote_host(args.remote_view_host)
+        except ValueError as exc:
+            parser.error(str(exc))
     password = os.getenv("DASHBOARD_PASSWORD") or getpass.getpass("Choose dashboard password (16+ characters): ")
     if len(password) < 16:
         parser.error("Password must have at least 16 characters.")
@@ -885,6 +894,14 @@ def main():
         from comparison_alerts import setup_alerts
         setup_alerts(run, args.telegram or os.getenv("BOT_TELEGRAM","0")=="1")
         server = make_server(run, password, args.port, comparison=True)
+        viewer=None
+        if args.remote_view_host:
+            try:
+                viewer=make_server(run,password,args.remote_view_port,comparison=True,
+                                   remote_host=args.remote_view_host)
+            except (OSError,ValueError):
+                server.server_close()
+                raise
         stop = threading.Event()
         def scan_loop():
             while not stop.is_set():
@@ -893,17 +910,25 @@ def main():
         scanner = threading.Thread(target=scan_loop, daemon=True)
         quotes = threading.Thread(target=run.runner.quote_loop, args=(stop,), daemon=True)
         scanner.start(); quotes.start()
+        viewer_thread=threading.Thread(target=viewer.serve_forever,daemon=True) if viewer else None
+        if viewer_thread:viewer_thread.start()
         alert_thread=threading.Thread(target=run.alerts.loop,args=(stop,),daemon=True) if run.alerts else None
         if alert_thread:alert_thread.start()
         print(f"Futures Sentinel · PAPER COMPARISON · {args.run_id}", flush=True)
         print(f"Open http://127.0.0.1:{server.server_port} · username owner · no real funds.", flush=True)
         print(f"{len(run.engines)} $100 virtual wallets are separate from regular phone.py accounts. Start via dashboard.", flush=True)
+        if viewer:
+            print(f"Phone read-only view: https://{args.remote_view_host}/ · configure Tailscale Serve for loopback port {viewer.server_port}.",flush=True)
         try:
             server.serve_forever()
         except KeyboardInterrupt:
             print("\nStopping comparison. Restart with the same run ID to resume.")
         finally:
             stop.set()
+            if viewer:
+                viewer.shutdown()
+                viewer.server_close()
+                viewer_thread.join()
             server.server_close()
             scanner.join()
             quotes.join()

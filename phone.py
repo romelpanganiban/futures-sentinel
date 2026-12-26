@@ -235,7 +235,23 @@ class PhoneBot:
             return 200,{"ok":True,"mode":"PAPER"}
 
 
-def make_server(bot, password, port=8080, *, comparison=False):
+def validate_remote_host(value):
+    """Only accept an exact personal Tailscale HTTPS DNS name, not a URL."""
+    if not isinstance(value,str):
+        raise ValueError("Specify the exact PC Tailscale DNS name.")
+    host=value.lower().removesuffix(".")
+    label=r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+    if len(host)>253 or not re.fullmatch(r"(?:"+label+r"\.){2,}ts\.net",host):
+        raise ValueError("Use the PC's full Tailscale name, e.g. pc.example.ts.net.")
+    return host
+
+
+def make_server(bot, password, port=8080, *, comparison=False, remote_host=None):
+    # A separate, read-only listener is deliberately used for remote viewing.
+    # Both listeners reference the same bot object; no second worker or state.
+    remote_host=validate_remote_host(remote_host) if remote_host is not None else None
+    if remote_host and not comparison:
+        raise ValueError("Remote viewing is supported only for the paper comparison.")
     if len(password) < 16:
         raise ValueError("Choose at least 16 password characters.")
     expected = base64.b64encode(("owner:" + password).encode()).decode()
@@ -265,17 +281,39 @@ def make_server(bot, password, port=8080, *, comparison=False):
         def local_host(self):
             # Reject DNS-rebinding/non-local Host headers before serving data.
             allowed = {f"127.0.0.1:{self.server.server_port}", f"localhost:{self.server.server_port}"}
-            if self.headers.get("Host", "").lower() not in allowed:
-                self.respond(403, {"error": "Use the local dashboard address"})
-                return False
-            origin = self.headers.get("Origin")
-            if origin is not None and origin != "http://" + self.headers["Host"]:
+            hosts=self.headers.get_all("Host",[])
+            host=hosts[0].lower() if len(hosts)==1 else ""
+            if remote_host:
+                # Only the loopback HTTPS Serve proxy for the explicitly
+                # configured tailnet name is supported. Identity headers are
+                # additional admission checks, never a substitute for login.
+                external={remote_host,remote_host+":443"}
+                forwarded=self.headers.get_all("X-Forwarded-Host",[])
+                proto=self.headers.get_all("X-Forwarded-Proto",[])
+                identity=self.headers.get_all("Tailscale-User-Login",[])
+                if (host not in allowed|external or len(forwarded)!=1
+                        or forwarded[0].lower() not in external or proto!=["https"]
+                        or len(identity)!=1 or not identity[0].strip()):
+                    self.respond(403, {"error": "Open the private Tailscale Serve HTTPS URL."})
+                    return False
+                expected_origin="https://"+remote_host
+            else:
+                # Do not accept HTTP reverse-proxy traffic on the control port,
+                # even if a proxy rewrites Host to the backend address.
+                proxy_headers=("Forwarded","X-Forwarded-Host","X-Forwarded-Proto",
+                               "X-Forwarded-For","Tailscale-User-Login")
+                if host not in allowed or any(self.headers.get_all(n) for n in proxy_headers):
+                    self.respond(403, {"error": "Use the local dashboard address"})
+                    return False
+                expected_origin="http://"+hosts[0]
+            origins=self.headers.get_all("Origin",[])
+            if len(origins)>1 or (origins and origins[0]!=expected_origin):
                 self.respond(403, {"error": "Cross-origin request refused"})
                 return False
             return True
 
         def cookie_name(self):
-            return f"sentinel_session_{self.server.server_port}"
+            return f"sentinel_{'view_' if remote_host else ''}session_{self.server.server_port}"
 
         def authenticated(self):
             try:
@@ -285,6 +323,9 @@ def make_server(bot, password, port=8080, *, comparison=False):
                     return True
             except (CookieError, ValueError):
                 pass
+            # Remote access uses the separate Secure cookie from form login.
+            if remote_host:
+                return False
             # Keep compatibility for explicitly authenticated local API clients.
             supplied = self.headers.get("Authorization", "")
             return secrets.compare_digest(supplied.encode(), ("Basic " + expected).encode())
@@ -315,7 +356,10 @@ def make_server(bot, password, port=8080, *, comparison=False):
             if not self.permitted():
                 return
             if self.path == "/api/status":
-                self.respond(200, bot.status())
+                status=bot.status()
+                if remote_host:
+                    status={**status,"read_only":True}
+                self.respond(200, status)
             elif comparison and urlsplit(self.path).path=="/api/comparison/chart":
                 try:
                     query=parse_qs(urlsplit(self.path).query,strict_parsing=True,max_num_fields=1)
@@ -353,7 +397,7 @@ def make_server(bot, password, port=8080, *, comparison=False):
                 return
             self.respond(303, b"", "text/plain", headers={
                 "Location": "/",
-                "Set-Cookie": f"{self.cookie_name()}={session_token}; Path=/; HttpOnly; SameSite=Strict",
+                "Set-Cookie": f"{self.cookie_name()}={session_token}; Path=/; HttpOnly; SameSite=Strict"+("; Secure" if remote_host else ""),
             })
 
         def do_POST(self):
@@ -363,6 +407,9 @@ def make_server(bot, password, port=8080, *, comparison=False):
                 self.login()
                 return
             if not self.permitted():
+                return
+            if remote_host:
+                self.respond(403, {"error":"Remote view is read-only. Use the PC dashboard for controls."})
                 return
             if self.headers.get("X-Bot-Action") != "1":
                 self.respond(403, {"error": "Action header required"})
@@ -397,7 +444,7 @@ def make_server(bot, password, port=8080, *, comparison=False):
             code, result = bot.control_result(self.path.removeprefix("/api/control/"), self.headers.get("X-Paper-Account"))
             self.respond(code, result)
 
-    # Never expose phone mode on a LAN or public network.
+    # Both listeners remain on loopback; only the viewer may sit behind Serve.
     return ThreadingHTTPServer(("127.0.0.1", port), Handler)
 
 

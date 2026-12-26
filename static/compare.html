@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Futures Sentinel · Strategy comparison</title>
 <style>
+[hidden]{display:none!important}
 :root{color-scheme:dark;--bg:#0c1118;--panel:#141e29;--border:#2a3947;--text:#e9f0f7;--muted:#a3b3c3;--mint:#69e0b0;--blue:#80b6ff;--red:#fb939c;--amber:#f2cc89;font:15px/1.5 system-ui,sans-serif}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text)}main{width:min(1120px,100%);margin:auto;padding:24px 20px 44px}h1,h2,h3,p{margin:0}h1{font-size:clamp(22px,4vw,32px);letter-spacing:-.8px}h2{font-size:19px;letter-spacing:-.3px}h3{font-size:15px}.muted,small{color:var(--muted)}.positive{color:var(--mint)}.negative{color:var(--red)}.warning{color:var(--amber)}.badge{border:1px solid #826239;color:var(--amber);border-radius:999px;padding:5px 10px;font-size:12px;font-weight:700;white-space:nowrap}header,.topline{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header{margin-bottom:22px}header p{margin-top:3px}
 .panel{background:var(--panel);border:1px solid var(--border);border-radius:16px;padding:19px;margin-bottom:16px}.controls{display:flex;gap:9px;flex-wrap:wrap;margin:16px 0 10px}button{font:inherit;font-weight:650;border:1px solid var(--border);color:var(--text);background:#1c2a38;border-radius:9px;min-height:44px;padding:10px 15px;cursor:pointer}button.primary{background:var(--mint);color:#09271b}button:disabled{opacity:.42;cursor:not-allowed}.status{padding:11px 13px;border-radius:9px;background:#101923;margin-top:12px;overflow-wrap:anywhere}.message{min-height:24px;margin-top:7px;color:var(--amber)}.timer{font-size:25px;font-weight:700;font-variant-numeric:tabular-nums}.progress{height:8px;border-radius:4px;overflow:hidden;background:#283543;margin:12px 0}.progress div{height:100%;background:var(--mint);width:0%}.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:12px}.facts>div{padding:9px 0;border-bottom:1px solid var(--border)}.facts small{display:block;font-size:12px}.facts b{font-size:15px}
@@ -19,7 +20,8 @@ select{font:inherit;background:#101923;color:var(--text);border:1px solid var(--
 <div class="topline"><div><small>Seven-day experiment</small><h2 id="run-state">Connecting…</h2></div><div class="timer" id="remaining">—</div></div>
 <div class="progress" role="progressbar" aria-label="Experiment elapsed" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progress"><div id="progress-fill"></div></div>
 <div class="facts" id="run-times"></div>
-<div class="controls"><button type="button" class="primary" id="resume" disabled>Start accounts</button><button type="button" id="pause" disabled>Pause entries</button><button type="button" id="finish" disabled>Finish early</button></div>
+<p id="remote-note" class="status" hidden>Read-only phone view · connected to the PC's experiment. Controls are available on the PC.</p>
+<div class="controls" id="run-controls"><button type="button" class="primary" id="resume" disabled>Start accounts</button><button type="button" id="pause" disabled>Pause entries</button><button type="button" id="finish" disabled>Finish early</button></div>
 <p class="muted">Each wallet starts with 100 virtual USDT. Pausing or restarting does not extend the seven-day window. At the deadline, new entries stop and remaining positions request closure at valid executable quotes.</p>
 <div class="status" id="feed-status" role="status">Waiting for data…</div><p id="message" class="message" role="status" aria-live="polite"></p>
 <div class="facts" id="scan-stats"></div>
@@ -158,10 +160,14 @@ function render(s){
   text('remaining',done?'Finished':stopped?'Finishing':Math.floor(left/86400)+'d '+Math.floor(left%86400/3600)+'h '+Math.floor(left%3600/60)+'m');
   const progress=Math.min(100,elapsed/(7*86400)*100);el('progress-fill').style.width=progress+'%';el('progress').setAttribute('aria-valuenow',String(Math.round(progress)));
   facts(el('run-times'),[['Run ID',s.comparison_id],['Started',date(x.started_at)],['Scheduled end',date(x.ends_at)],['Entries stopped',date(x.stopped_at)],['Final valid close',date(x.completed_at)]]);
-  const canResume=!stopped&&!recovering&&!s.data_error&&s.wallets.some(w=>w.paused&&!w.halted&&!w.daily_blocked&&!w.resume_blocker&&w.quote_fresh);
+  const readOnly=s.read_only===true;
+  el('remote-note').hidden=!readOnly;
+  if(readOnly)text('remote-note','Read-only phone view · PC snapshot '+date(s.now)+'. Use the PC dashboard for controls.');
+  el('run-controls').hidden=readOnly;
+  const canResume=!readOnly&&!stopped&&!recovering&&!s.data_error&&s.wallets.some(w=>w.paused&&!w.halted&&!w.daily_blocked&&!w.resume_blocker&&w.quote_fresh);
   el('resume').disabled=busy||!canResume;el('resume').textContent=started?'Resume eligible accounts':'Start accounts';
-  el('pause').disabled=busy||stopped||!started||(!recovering&&s.wallets.every(w=>w.paused&&!w.pending));
-  el('finish').disabled=busy||!started||stopped;
+  el('pause').disabled=readOnly||busy||stopped||!started||(!recovering&&s.wallets.every(w=>w.paused&&!w.pending));
+  el('finish').disabled=readOnly||busy||!started||stopped;
   text('feed-status',recovering?('Auto-reconnecting · '+(s.data_error||'Verifying fresh quotes and candles before resuming')):s.data_error||(done?'Run complete · no new market requests':'Shared market data healthy · simulated trades only'));el('feed-status').className='status '+(s.data_error||recovering?'warning':'positive');
   const c=s.scan.chart_counts||{},three=s.wallets.length>=3,five=s.wallets.length>=5,seven=s.wallets.length===7;
   facts(el('scan-stats'),[['Eligible perpetuals',String(s.scan.eligible)],['History loaded',String(s.scan.warmed)],['Current candles',String(s.scan.current)],['Quote checks',String(s.scan.quote_checks)],['A signals this session',String((c.baseline_long||0)+(c.baseline_short||0))],['B signals this session',String(three?s.scan.standalone_signals||0:x.smc_variant==='enhanced'?s.scan.enhanced_signals||0:(c.smc_long||0)+(c.smc_short||0))],[three?'C hybrid signals this session':'Enhanced SMC signals',String(three?s.scan.hybrid_signals||0:s.scan.enhanced_signals||0)],...(five?[['D flexible SMC signals',String(s.scan.flex_smc_signals||0)],['E flexible hybrid signals',String(s.scan.flex_hybrid_signals||0)]]:[]),...(seven?[['F AMD signals',String(s.scan.research_signals?.amd||0)],['G ICT signals',String(s.scan.research_signals?.ict||0)]]:[])]);
@@ -266,10 +272,10 @@ function renderMarketChart(c){
 }
 async function refresh(){
   try{const response=await fetch('/api/status',{cache:'no-store'});if(response.status===401){location.href='/';return;}if(!response.ok)throw Error('HTTP '+response.status);render(await response.json());}
-  catch(e){text('feed-status','Cannot reach the local comparison process. Check the terminal.');el('feed-status').className='status warning';for(const id of ['resume','pause','finish'])el(id).disabled=true;}
+  catch(e){text('feed-status',last?.read_only?'Cannot reach the PC. Displayed figures may be stale.':'Cannot reach the local comparison process. Check the terminal.');el('feed-status').className='status warning';for(const id of ['resume','pause','finish'])el(id).disabled=true;}
 }
 async function control(action){
-  if(busy||!last)return;
+  if(busy||!last||last.read_only)return;
   if(action==='finish'&&!confirm('Stop all accounts permanently for this run? Any open paper positions will request closure at valid quotes.'))return;
   busy=true;for(const id of ['resume','pause','finish'])el(id).disabled=true;text('message','');
   try{const res=await fetch('/api/control/'+action,{method:'POST',headers:{'X-Bot-Action':'1','X-Paper-Account':last.comparison_id}});if(!res.ok){let reason='Request failed';try{reason=(await res.json()).error||reason;}catch(_){}text('message','HTTP '+res.status+' · '+reason);}else text('message',action==='finish'?'End requested; waiting for valid paper exits.':action==='pause'?'New entries paused.':'Eligible accounts enabled; waiting for new completed candles.');}
